@@ -1,3 +1,6 @@
+# version 保留给只安装了 docker-compose 1.x 的服务器（如部分云主机）
+version: "3"
+
 services:
   appspace:
     build: .

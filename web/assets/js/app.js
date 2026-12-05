@@ -1,8 +1,8 @@
 (() => {
   "use strict";
 
-  // 数据集里的素材路径都相对于项目根目录，而页面位于 web/ 下
-  const PROJECT_ROOT = "../";
+  // 数据集里的素材路径相对于站点根（/resources、/cloned-ios-apps.json）
+  const PROJECT_ROOT = "/";
   const API_URL = PROJECT_ROOT + "api/apps";
   const DATA_URL = PROJECT_ROOT + "cloned-ios-apps.json";
   const ICON_MANIFEST_URL = PROJECT_ROOT + "resources/app-icons-web/manifest.json";
@@ -2047,7 +2047,7 @@
       $("h3", el.empty).textContent = "无法读取作品数据";
       $("p:not(.empty__mark)", el.empty).innerHTML =
         location.protocol === "file:"
-          ? "浏览器禁止直接从本地文件读取 JSON，请在项目根目录运行 <code>node web/scripts/serve.js</code> 后访问。"
+          ? "浏览器禁止直接从本地文件读取 JSON，请在项目根目录运行 <code>node web/scripts/serve.js</code> 后访问 <code>http://localhost:3000/</code>。"
           : `请确认 ${esc(DATA_URL)} 可以访问（${esc(err.message)}）。`;
       el.resetFilters.hidden = true;
       el.collection.scrollIntoView();

@@ -21,9 +21,21 @@ const MIME = {
   ".webm": "video/webm",
 };
 
-const ALLOWED = /^(?:web\/(?!scripts\/)|resources\/|cloned-ios-apps\.json$)/;
+// 浏览器路径 -> 磁盘相对路径。返回 { redirect } 时发 302。
+function locate(rel) {
+  if (rel.includes("..")) return null;
+  if (rel === "web" || rel === "web/" || rel === "web/index.html") return { redirect: "/" };
+  if (rel === "web/admin" || rel === "web/admin/" || rel === "web/admin/index.html") return { redirect: "/admin/" };
+  if (rel.startsWith("web/")) return { redirect: "/" + rel.slice(4) };
+  if (rel === "admin") return { redirect: "/admin/" };
+  if (!rel || rel === "index.html") return "web/index.html";
+  if (rel.endsWith("/")) rel += "index.html";
+  if (rel.startsWith("assets/") || rel.startsWith("admin/")) return "web/" + rel;
+  if (rel.startsWith("resources/") || rel === "cloned-ios-apps.json") return rel;
+  return null;
+}
 
-// 以项目根目录为站点根，访问 / 时跳转到 /web/；支持 Range 请求（视频可拖动进度）
+// 站点挂在端口根路径，支持 Range 请求（视频可拖动进度）
 module.exports = function serveStatic(req, res, pathname) {
   let rel;
   try {
@@ -32,17 +44,17 @@ module.exports = function serveStatic(req, res, pathname) {
     res.writeHead(400).end();
     return;
   }
-  if (!rel || rel === "web") {
-    res.writeHead(302, { Location: "/web/" }).end();
+  const located = locate(rel);
+  if (located && located.redirect) {
+    res.writeHead(302, { Location: located.redirect }).end();
     return;
   }
-  if (rel === "web/admin") {
-    res.writeHead(302, { Location: "/web/admin/" }).end();
+  if (!located) {
+    res.writeHead(403).end("Forbidden");
     return;
   }
-  if (rel.endsWith("/")) rel += "index.html";
-  const file = path.join(root, rel);
-  if (!file.startsWith(root + path.sep) || !ALLOWED.test(path.relative(root, file).replace(/\\/g, "/"))) {
+  const file = path.join(root, located);
+  if (!file.startsWith(root + path.sep)) {
     res.writeHead(403).end("Forbidden");
     return;
   }

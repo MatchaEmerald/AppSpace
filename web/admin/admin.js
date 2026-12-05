@@ -25,8 +25,8 @@
   const byId = (id) => document.getElementById(id);
   const esc = (s) =>
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  // 素材路径相对于项目根目录，后台页面位于 web/admin/ 下
-  const asset = (p) => (/^https?:\/\//i.test(p) ? p : "../../" + p);
+  // 素材路径相对于站点根
+  const asset = (p) => (/^https?:\/\//i.test(p) ? p : "/" + String(p).replace(/^\/+/, ""));
   const pad2 = (n) => String(n).padStart(2, "0");
   const fmtTime = (iso) => {
     const d = new Date(iso);

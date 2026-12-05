@@ -158,7 +158,7 @@ http
     throw err;
   })
   .listen(port, () => {
-    console.log(`Appspace 已启动：http://localhost:${port}/web/`);
-    console.log(`后台：http://localhost:${port}/web/admin/${auth.enabled ? "" : "（未设置 ADMIN_PASSWORD，暂不可登录）"}`);
+    console.log(`Appspace 已启动：http://localhost:${port}/`);
+    console.log(`后台：http://localhost:${port}/admin/${auth.enabled ? "" : "（未设置 ADMIN_PASSWORD，暂不可登录）"}`);
     console.log(`数据库：${path.relative(ROOT, db.DB_FILE)}`);
   });

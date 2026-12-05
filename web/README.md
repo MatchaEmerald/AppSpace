@@ -24,21 +24,30 @@ Appspace/
 
 ```bash
 cd web
-docker compose up -d --build
+docker-compose up -d --build
 ```
 
-启动后访问：<http://localhost:3000/web/>
+启动后访问：<http://localhost:3000/>
+
+这台服务器上的 Docker 没有 Compose 插件。`docker compose`（中间是空格）会被 Docker 本体解析，于是出现 `unknown shorthand flag: 'd' in -d`。请使用带连字符的 `docker-compose`。
+
+若提示 `docker-compose: command not found`，安装独立的 Compose 后再执行上面的命令：
+
+```bash
+sudo curl -fsSL "https://github.com/docker/compose/releases/download/v2.32.4/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
+sudo chmod +x /usr/local/bin/docker-compose
+```
 
 常用命令：
 
 ```bash
-docker compose logs -f      # 查看日志
-docker compose ps           # 查看状态（含健康检查结果）
-docker compose restart      # 重启
-docker compose down         # 停止并移除容器
+docker-compose logs -f      # 查看日志
+docker-compose ps           # 查看状态（含健康检查结果）
+docker-compose restart      # 重启
+docker-compose down         # 停止并移除容器
 ```
 
-修改了 `web/` 下的页面代码后，需要重新构建：`docker compose up -d --build`。
+修改了 `web/` 下的页面代码后，需要重新构建：`docker-compose up -d --build`。
 更新 `resources/` 或 `cloned-ios-apps.json` 不需要重建，刷新页面即可。
 
 ## 使用 docker 命令启动
@@ -72,7 +81,7 @@ docker run -d --name appspace-web -p 3000:3000 `
 
 ## 更换对外端口
 
-容器内固定监听 3000。若宿主机 3000 已被占用，只改映射的左侧端口，例如在 `docker-compose.yml` 中改为 `"8000:3000"`，然后访问 <http://localhost:8000/web/>。
+容器内固定监听 3000，页面在根路径。若宿主机 3000 已被占用，只改映射的左侧端口，例如在 `docker-compose.yml` 中改为 `"8000:3000"`，然后访问 <http://localhost:8000/>。
 
 ## 不用 Docker 本地启动
 
