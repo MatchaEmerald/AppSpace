@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#09090b" />
+  <meta name="description" content="Appspace · iOS 作品馆，收录全部商店截图与真机演示录屏。" />
+  <title>Appspace · iOS 作品馆</title>
+  <link rel="icon" href="assets/img/logo.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="assets/css/style.css" />
+  <script>
+    (function () {
+      var t = localStorage.getItem("appspace-theme");
+      document.documentElement.setAttribute("data-theme", t === "light" ? "light" : "dark");
+    })();
+  </script>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-search" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10.5 18a7.5 7.5 0 1 0 0-15 7.5 7.5 0 0 0 0 15Zm5.3-2.2L21 21"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.52.85l11.1-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M6 6l12 12M18 6 6 18"/></symbol>
+    <symbol id="i-left" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-right" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></symbol>
+    <symbol id="i-arrow" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7M9 7h8v8"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v16M6 14l6 6 6-6"/></symbol>
+    <symbol id="i-external" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></g></symbol>
+    <symbol id="i-moon" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></symbol>
+    <symbol id="i-video" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="m15.5 10.5 6-3.5v10l-6-3.5"/></g></symbol>
+    <symbol id="i-image" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><rect x="3.5" y="3.5" width="17" height="17" rx="3"/><circle cx="9" cy="9" r="1.6"/><path d="m4 17 5-5 4 4 2.5-2.5L20 18"/></g></symbol>
+    <symbol id="i-wall" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2"><rect x="3.5" y="3.5" width="7" height="10" rx="2"/><rect x="13.5" y="3.5" width="7" height="6" rx="2"/><rect x="3.5" y="16.5" width="7" height="4" rx="1.5"/><rect x="13.5" y="12.5" width="7" height="8" rx="2"/></g></symbol>
+    <symbol id="i-list" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h16M4 12h16M4 18h10"/></symbol>
+    <symbol id="i-shuffle" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M16 4h4v4M4 20 20 4M20 16v4h-4M15 15l5 5M4 4l5 5"/></symbol>
+    <symbol id="i-zoom" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 4h6v6M10 20H4v-6M20 4l-6.5 6.5M4 20l6.5-6.5"/></symbol>
+    <symbol id="i-drag" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 8l-4 4 4 4M17 8l4 4-4 4M3 12h18"/></symbol>
+    <symbol id="i-filter" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M4 6h16M7 12h10M10 18h4"/></symbol>
+  </svg>
+
+  <div class="progress" id="progress" aria-hidden="true"></div>
+
+  <header class="nav" id="nav">
+    <a class="nav__brand" href="#/" aria-label="Appspace 首页">
+      <img src="assets/img/logo.svg" alt="" width="26" height="26" />
+      <span>Appspace</span>
+    </a>
+    <nav class="nav__links" aria-label="主导航">
+      <a href="#spotlight" data-nav="spotlight">精选</a>
+      <a href="#reel" data-nav="reel">演示</a>
+      <a href="#collection" data-nav="collection">作品</a>
+    </nav>
+    <div class="nav__actions">
+      <button class="nav__search" id="openPalette" aria-label="搜索作品">
+        <svg><use href="#i-search" /></svg><span>搜索作品</span><kbd>Ctrl K</kbd>
+      </button>
+      <button class="icon-btn" id="themeToggle" aria-label="切换深浅色"><svg><use href="#i-sun" /></svg></button>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero" id="top">
+      <div class="hero__wall-wrap" aria-hidden="true"><div class="hero__wall" id="heroWall"></div></div>
+      <div class="hero__veil"></div>
+      <div class="hero__content" id="heroContent">
+        <p class="hero__badge" data-reveal><i></i><span>iOS Portfolio</span><b id="heroYear"></b></p>
+        <h1 class="hero__title" aria-label="792 款应用，汇成一座作品馆">
+          <span class="hero__line" aria-hidden="true"><span class="hero__num" id="heroCount">792</span><span data-split>款应用</span></span>
+          <span class="hero__line" aria-hidden="true"><span data-split>汇成一座</span><span class="hero__rotator" id="heroRotator" data-words="作品馆|灵感库|样本集|设计志"></span></span>
+        </h1>
+        <p class="hero__lead" data-reveal style="--d: 420ms" id="heroLead">Swift、Objective-C、Flutter 与 React Native，从原生到跨平台，每一款都附有商店截图，部分配有真机演示录屏。</p>
+        <div class="hero__cta" data-reveal style="--d: 520ms">
+          <a class="btn btn--primary" href="#collection" data-magnetic>浏览全部作品 <svg><use href="#i-down" /></svg></a>
+          <a class="btn btn--ghost" href="#reel" data-magnetic><svg><use href="#i-play" /></svg>观看演示</a>
+        </div>
+        <dl class="hero__stats" id="heroStats" data-reveal style="--d: 620ms">
+          <div><dt>作品</dt><dd>—</dd></div>
+          <div><dt>演示录屏</dt><dd>—</dd></div>
+          <div><dt>商店截图</dt><dd>—</dd></div>
+          <div><dt>技术栈</dt><dd>—</dd></div>
+        </dl>
+      </div>
+      <a class="hero__scroll" href="#spotlight" aria-label="向下滚动"><span></span></a>
+    </section>
+
+    <section class="ticker" id="ticker" aria-hidden="true"><div class="ticker__track" id="tickerTrack"></div></section>
+
+    <section class="spotlight" id="spotlight">
+      <div class="spotlight__sticky">
+        <div class="spotlight__bg" id="spotBg"></div>
+        <div class="spotlight__inner">
+          <div class="spotlight__text">
+            <p class="eyebrow">Spotlight · 今日精选</p>
+            <div class="spotlight__items" id="spotText"></div>
+          </div>
+          <div class="spotlight__stage" id="spotStage"></div>
+          <div class="spotlight__progress" id="spotProgress"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="reel" id="reel">
+      <div class="container section-head">
+        <div>
+          <p class="eyebrow" data-reveal>Demo Reel</p>
+          <h2 class="display" data-reveal style="--d: 60ms">演示影院</h2>
+        </div>
+        <div class="section-head__aside" data-reveal style="--d: 120ms">
+          <p>悬停即可静音预览，按住拖动浏览，点击进入完整录屏。</p>
+          <button class="text-link" id="reelAll">查看全部演示 <svg><use href="#i-arrow" /></svg></button>
+        </div>
+      </div>
+      <div class="reel__track" id="reelTrack"></div>
+    </section>
+
+    <section class="collection" id="collection">
+      <div class="container">
+        <div class="collection__head">
+          <div>
+            <p class="eyebrow" data-reveal>Collection</p>
+            <h2 class="display" data-reveal style="--d: 60ms">全部作品<sup id="collectionCount"></sup></h2>
+          </div>
+          <p class="collection__note" id="collectionNote" data-reveal style="--d: 120ms"></p>
+        </div>
+        <div class="techline" id="techFilter" role="tablist" aria-label="按技术栈筛选" data-reveal style="--d: 160ms"></div>
+        <div class="wall" id="wall"></div>
+        <ol class="index" id="index" hidden></ol>
+        <div class="empty" id="empty" hidden>
+          <p class="empty__mark">∅</p>
+          <h3>没有找到匹配的作品</h3>
+          <p>换个关键词，或清除筛选条件再试试。</p>
+          <button class="btn btn--ghost" id="resetFilters">清除筛选</button>
+        </div>
+        <div class="sentinel" id="sentinel"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="container">
+      <p class="footer__word" aria-hidden="true">APPSPACE</p>
+      <div class="footer__row">
+        <span>Appspace · iOS 作品馆</span>
+        <span id="footerMeta"></span>
+        <a href="#top" class="text-link">回到顶部 <svg><use href="#i-arrow" /></svg></a>
+      </div>
+    </div>
+  </footer>
+
+  <div class="dock" id="dock" aria-label="作品筛选">
+    <div class="seg" id="mediaFilter" role="tablist">
+      <button data-filter="all" class="is-active" role="tab">全部</button>
+      <button data-filter="video" role="tab">视频</button>
+      <button data-filter="shots" role="tab">截图</button>
+    </div>
+    <span class="dock__sep"></span>
+    <div class="seg seg--icon" id="viewToggle" role="tablist">
+      <button data-view="wall" class="is-active" role="tab" aria-label="画廊视图" title="画廊视图"><svg><use href="#i-wall" /></svg></button>
+      <button data-view="index" role="tab" aria-label="索引视图" title="索引视图"><svg><use href="#i-list" /></svg></button>
+    </div>
+    <span class="dock__sep"></span>
+    <label class="dock__sort">
+      <svg><use href="#i-filter" /></svg>
+      <select id="sortSelect" aria-label="排序">
+        <option value="featured">推荐</option>
+        <option value="name">A–Z</option>
+        <option value="shots">截图最多</option>
+      </select>
+    </label>
+    <button class="dock__query" id="dockQuery" hidden><span></span><svg><use href="#i-close" /></svg></button>
+    <button class="dock__search" id="dockSearch" aria-label="搜索"><svg><use href="#i-search" /></svg></button>
+    <span class="dock__count" id="dockCount"></span>
+  </div>
+
+  <nav class="alpha" id="alphaRail" aria-label="字母索引" hidden></nav>
+  <div class="hover-preview" id="hoverPreview" aria-hidden="true"></div>
+  <div class="cursor" id="cursor" aria-hidden="true"><i class="cursor__dot"></i><i class="cursor__ring"></i></div>
+  <div class="cursor-label" id="cursorLabel" aria-hidden="true"><span class="cursor-label__icon"><svg><use href="#i-arrow" /></svg></span><b></b></div>
+
+  <div class="detail" id="detail" hidden role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="detail__bar">
+      <button class="pill" data-close><svg><use href="#i-close" /></svg><span>关闭</span><kbd>Esc</kbd></button>
+      <div class="detail__pager">
+        <button class="icon-btn" id="detailPrev" aria-label="上一个作品"><svg><use href="#i-left" /></svg></button>
+        <span id="detailPos"></span>
+        <button class="icon-btn" id="detailNext" aria-label="下一个作品"><svg><use href="#i-right" /></svg></button>
+      </div>
+    </div>
+    <div class="detail__scroll" id="detailScroll"></div>
+  </div>
+
+  <div class="palette" id="palette" hidden>
+    <div class="palette__backdrop" data-close></div>
+    <div class="palette__panel" role="dialog" aria-modal="true" aria-label="搜索与命令">
+      <label class="palette__input">
+        <svg><use href="#i-search" /></svg>
+        <input id="paletteInput" type="text" placeholder="搜索作品名称、Bundle ID，或输入命令…" autocomplete="off" spellcheck="false" />
+        <kbd>Esc</kbd>
+      </label>
+      <div class="palette__results" id="paletteResults" role="listbox"></div>
+      <div class="palette__foot">
+        <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
+        <span><kbd>Enter</kbd> 打开</span>
+        <span><kbd>Esc</kbd> 关闭</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="lightbox" id="lightbox" hidden>
+    <div class="lightbox__track" id="lbTrack"></div>
+    <div class="lightbox__bar">
+      <span class="lightbox__counter" id="lbCounter"></span>
+      <button class="icon-btn icon-btn--glass" id="lbClose" aria-label="关闭"><svg><use href="#i-close" /></svg></button>
+    </div>
+    <button class="lightbox__nav lightbox__nav--prev icon-btn icon-btn--glass" id="lbPrev" aria-label="上一张"><svg><use href="#i-left" /></svg></button>
+    <button class="lightbox__nav lightbox__nav--next icon-btn icon-btn--glass" id="lbNext" aria-label="下一张"><svg><use href="#i-right" /></svg></button>
+  </div>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script>
+    // 素材托管配置：迁移到 OSS 后把 assetBase 改成 Bucket / CDN 域名（如 "https://cdn.example.com/"），
+    // ossResize 设为 true 会按显示尺寸追加 x-oss-process 缩放参数，只拉取需要的分辨率。
+    window.APPSPACE_CONFIG = { assetBase: "", ossResize: false };
+  </script>
+  <script src="assets/js/app.js" defer></script>
+</body>
+</html>

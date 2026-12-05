@@ -1,0 +1,9 @@
+# Local clones of iOS app repositories — keep them off this workspace repo
+ios-apps/
+商店图/
+演示录屏/
+resources/
+product-docs/
+.product-work/
+
+node_modules/
