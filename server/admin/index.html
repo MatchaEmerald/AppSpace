@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
   <title>Appspace 后台</title>
-  <link rel="icon" href="../assets/img/logo.svg" type="image/svg+xml" />
+  <link rel="icon" href="logo.svg" type="image/svg+xml" />
   <link rel="stylesheet" href="admin.css" />
   <script>
     document.documentElement.setAttribute("data-theme", localStorage.getItem("appspace-theme") === "light" ? "light" : "dark");
@@ -14,7 +14,7 @@
 <body>
   <section class="login" id="login" hidden>
     <form class="login__card" id="loginForm">
-      <img src="../assets/img/logo.svg" width="40" height="40" alt="" />
+      <img src="logo.svg" width="40" height="40" alt="" />
       <h1>Appspace 后台</h1>
       <input type="password" name="password" placeholder="管理员密码" autocomplete="current-password" required />
       <button class="btn btn--primary" type="submit">登录</button>
@@ -24,9 +24,9 @@
 
   <div class="app" id="app" hidden>
     <header class="top">
-      <a class="top__brand" href="../" target="_blank" rel="noopener" title="打开前台">
-        <img src="../assets/img/logo.svg" width="24" height="24" alt="" /><span>Appspace 后台</span>
-      </a>
+      <div class="top__brand">
+        <img src="logo.svg" width="24" height="24" alt="" /><span>Appspace 后台</span>
+      </div>
       <span class="muted" id="stats"></span>
       <div class="top__actions">
         <a class="btn" href="/api/admin/export" download>导出 JSON</a>

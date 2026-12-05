@@ -1,0 +1,18 @@
+# version 保留给只安装了 docker-compose 1.x 的服务器（如部分云主机）
+version: "3"
+
+services:
+  frontend:
+    build: .
+    image: appspace-frontend
+    container_name: appspace-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - API_UPSTREAM=http://host.docker.internal:3001
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ../resources:/usr/share/nginx/html/resources:ro
+      - ../cloned-ios-apps.json:/usr/share/nginx/html/cloned-ios-apps.json:ro
+    restart: unless-stopped

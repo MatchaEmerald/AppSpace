@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Appspace 服务：静态站点 + /api（SQLite）。零依赖，需 Node 22.13+。
- * 用法（在项目根目录）：node server/index.js [port]      默认 3000，也可用环境变量 PORT
+ * Appspace 后端：/api（SQLite）+ 后台页面 /admin/。零依赖，需 Node 22.13+。
+ * 用法（在项目根目录）：node server/index.js [port]      默认 3001，也可用环境变量 PORT
  * 后台密码通过环境变量 ADMIN_PASSWORD 设置，或写在项目根目录的 .env 中。
  */
 const fs = require("fs");
@@ -16,7 +16,7 @@ const db = require("./db");
 const auth = require("./auth");
 const serveStatic = require("./static");
 
-const port = Number(process.argv[2] || process.env.PORT || 3000);
+const port = Number(process.argv[2] || process.env.PORT || 3001);
 const SEED_FILE = path.join(ROOT, "cloned-ios-apps.json");
 const BODY_LIMIT = 2 * 1024 * 1024;
 
@@ -152,13 +152,13 @@ http
   })
   .on("error", (err) => {
     if (err.code === "EADDRINUSE") {
-      console.error(`端口 ${port} 已被占用，请先关闭占用该端口的进程，或换个端口：node server/index.js 3001`);
+      console.error(`端口 ${port} 已被占用，请先关闭占用该端口的进程，或换个端口：node server/index.js ${port + 1}`);
       process.exit(1);
     }
     throw err;
   })
   .listen(port, () => {
-    console.log(`Appspace 已启动：http://localhost:${port}/`);
+    console.log(`Appspace 后端已启动：http://localhost:${port}/api/apps`);
     console.log(`后台：http://localhost:${port}/admin/${auth.enabled ? "" : "（未设置 ADMIN_PASSWORD，暂不可登录）"}`);
     console.log(`数据库：${path.relative(ROOT, db.DB_FILE)}`);
   });

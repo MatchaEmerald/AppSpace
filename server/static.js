@@ -21,21 +21,18 @@ const MIME = {
   ".webm": "video/webm",
 };
 
-// 浏览器路径 -> 磁盘相对路径。返回 { redirect } 时发 302。
+// 浏览器路径 -> 磁盘相对路径（相对项目根目录）。返回 { redirect } 时发 302。
+// 前台由 frontend/ 独立部署，这里只提供后台页面和后台预览用的素材。
 function locate(rel) {
   if (rel.includes("..")) return null;
-  if (rel === "web" || rel === "web/" || rel === "web/index.html") return { redirect: "/" };
-  if (rel === "web/admin" || rel === "web/admin/" || rel === "web/admin/index.html") return { redirect: "/admin/" };
-  if (rel.startsWith("web/")) return { redirect: "/" + rel.slice(4) };
-  if (rel === "admin") return { redirect: "/admin/" };
-  if (!rel || rel === "index.html") return "web/index.html";
+  if (!rel || rel === "admin") return { redirect: "/admin/" };
   if (rel.endsWith("/")) rel += "index.html";
-  if (rel.startsWith("assets/") || rel.startsWith("admin/")) return "web/" + rel;
-  if (rel.startsWith("resources/") || rel === "cloned-ios-apps.json") return rel;
+  if (rel.startsWith("admin/")) return "server/" + rel;
+  if (rel.startsWith("resources/")) return rel;
   return null;
 }
 
-// 站点挂在端口根路径，支持 Range 请求（视频可拖动进度）
+// 支持 Range 请求（视频可拖动进度）
 module.exports = function serveStatic(req, res, pathname) {
   let rel;
   try {

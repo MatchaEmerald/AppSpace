@@ -4,7 +4,7 @@
  *   resources/app-icons-web/<folder>.webp
  *   resources/app-icons-web/manifest.json   { "<folder>": "resources/app-icons-web/<folder>.webp" }
  *
- * 用法（在项目根目录）：node web/scripts/extract-icons.js [--force]
+ * 用法（在项目根目录）：node frontend/scripts/extract-icons.js [--force]
  */
 const fs = require("fs");
 const path = require("path");
