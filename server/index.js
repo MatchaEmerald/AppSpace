@@ -14,6 +14,7 @@ if (fs.existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
 const db = require("./db");
 const auth = require("./auth");
+const oss = require("./oss");
 const serveStatic = require("./static");
 
 const port = Number(process.argv[2] || process.env.PORT || 3001);
@@ -82,7 +83,9 @@ async function handleApi(req, res, pathname) {
 
   const sub = pathname.slice("/api/admin".length);
 
-  if (sub === "/me" && m === "GET") return send(res, 200, { ok: true });
+  if (sub === "/me" && m === "GET") return send(res, 200, { ok: true, upload: oss.enabled });
+
+  if (sub === "/uploads" && m === "POST") return send(res, 200, oss.signUpload(await readBody(req)));
 
   if (sub === "/export" && m === "GET") {
     const name = `cloned-ios-apps-${new Date().toISOString().slice(0, 10)}.json`;
@@ -161,4 +164,5 @@ http
     console.log(`Appspace 后端已启动：http://localhost:${port}/api/apps`);
     console.log(`后台：http://localhost:${port}/admin/${auth.enabled ? "" : "（未设置 ADMIN_PASSWORD，暂不可登录）"}`);
     console.log(`数据库：${path.relative(ROOT, db.DB_FILE)}`);
+    console.log(`OSS 直传：${oss.enabled ? "已启用" : "未配置（后台只能手动填写素材路径）"}`);
   });

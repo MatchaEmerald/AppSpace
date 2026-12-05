@@ -433,6 +433,16 @@ kbd {
 .fields .wide {
   grid-column: 1 / -1;
 }
+.fields .btn,
+.addrow .btn {
+  display: inline-flex;
+  width: auto;
+  font-size: 13px;
+  color: var(--text);
+}
+#uploadStatus {
+  margin: 0;
+}
 .fields .check {
   display: flex;
   align-items: center;

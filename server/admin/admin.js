@@ -60,10 +60,13 @@
     shotCount: byId("shotCount"),
     shotAdd: byId("shotAdd"),
     shotAddBtn: byId("shotAddBtn"),
+    shotFile: byId("shotFile"),
+    videoFile: byId("videoFile"),
+    uploadStatus: byId("uploadStatus"),
     toast: byId("toast"),
   };
 
-  const state = { apps: [], list: [], page: 0, selected: new Set(), editing: null, shots: [] };
+  const state = { apps: [], list: [], page: 0, selected: new Set(), editing: null, shots: [], upload: false, uploading: false };
 
   let toastTimer;
   function toast(msg, bad) {
@@ -220,6 +223,8 @@
     el.del.hidden = !id;
     el.formErr.textContent = "";
     el.shotAdd.value = "";
+    el.uploadStatus.hidden = true;
+    el.uploadStatus.textContent = "";
     renderShots();
     el.drawer.hidden = false;
     $(".drawer__body", el.form).scrollTop = 0;
@@ -297,7 +302,68 @@
     }
   }
 
+  /* ---------- OSS 直传 ---------- */
+
+  function ossError(xhr) {
+    const pick = (tag) => (new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xhr.responseText || "") || [])[1] || "";
+    const code = pick("Code");
+    if (!xhr.status) return "无法连接 OSS：请检查 Bucket 名称、地域，以及跨域（CORS）规则是否允许当前后台地址 POST";
+    return `OSS 拒绝上传（${xhr.status}${code ? ` ${code}` : ""}）${pick("Message")}`;
+  }
+
+  function postToOss(sig, file, onProgress) {
+    return new Promise((resolve, reject) => {
+      const form = new FormData();
+      for (const [k, v] of Object.entries(sig.fields)) form.append(k, v);
+      form.append("file", file);
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", sig.host);
+      xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
+      xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(ossError(xhr))));
+      xhr.onerror = () => reject(new Error(ossError(xhr)));
+      xhr.send(form);
+    });
+  }
+
+  async function upload(files, type) {
+    if (!files.length || state.uploading) return;
+    const target = state.editing;
+    const submit = $('[type="submit"]', el.form);
+    state.uploading = true;
+    submit.disabled = true;
+    el.formErr.textContent = "";
+    el.uploadStatus.hidden = false;
+    let done = 0;
+    try {
+      for (const file of files) {
+        const sig = await api("POST", "/admin/uploads", { type, folder: el.form.elements.folder.value, filename: file.name });
+        if (file.size > sig.maxSize) throw new Error(`${file.name} 超过 ${Math.round(sig.maxSize / 1048576)}MB 上限`);
+        await postToOss(sig, file, (p) => (el.uploadStatus.textContent = `正在上传 ${file.name}（${done + 1}/${files.length}）${p}%`));
+        if (state.editing !== target) return;
+        if (type === "shot") state.shots.push(sig.url);
+        else el.form.elements.video.value = sig.url;
+        done++;
+        renderShots();
+      }
+      el.uploadStatus.textContent = `已上传 ${done} 个文件，点击保存后生效`;
+    } catch (err) {
+      el.uploadStatus.textContent = done ? `已上传 ${done} 个文件，其余失败` : "";
+      el.formErr.textContent = err.message;
+    } finally {
+      state.uploading = false;
+      submit.disabled = false;
+    }
+  }
+
   /* ---------- 事件 ---------- */
+
+  async function enter() {
+    const me = await api("GET", "/admin/me");
+    state.upload = !!me.upload;
+    document.querySelectorAll("[data-upload]").forEach((n) => (n.hidden = !state.upload));
+    await load();
+    show("app");
+  }
 
   el.loginForm.addEventListener("submit", async (e) => {
     e.preventDefault();
@@ -305,8 +371,7 @@
     try {
       await api("POST", "/login", { password: el.loginForm.password.value });
       el.loginForm.reset();
-      await load();
-      show("app");
+      await enter();
     } catch (err) {
       el.loginErr.textContent = err.message;
     }
@@ -390,6 +455,15 @@
     renderShots();
   };
   el.shotAddBtn.addEventListener("click", addShot);
+  [
+    [el.shotFile, "shot"],
+    [el.videoFile, "video"],
+  ].forEach(([input, type]) =>
+    input.addEventListener("change", () => {
+      upload([...input.files], type);
+      input.value = "";
+    })
+  );
   el.shotAdd.addEventListener("keydown", (e) => {
     if (e.key === "Enter") {
       e.preventDefault();
@@ -399,13 +473,5 @@
 
   /* ---------- 启动 ---------- */
 
-  (async () => {
-    try {
-      await api("GET", "/admin/me");
-      await load();
-      show("app");
-    } catch {
-      show("login");
-    }
-  })();
+  enter().catch(() => show("login"));
 })();

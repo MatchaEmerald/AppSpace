@@ -65,6 +65,17 @@ docker-compose restart      # 重启
 docker-compose down         # 停止并移除容器
 ```
 
+### 一键更新（拉取代码并重启）
+
+`deploy.sh` 会依次执行 `git pull`、重建并重启容器，然后检查首页、静态数据和后端接口是否可访问。首次在服务器上把它装成全局命令：
+
+```bash
+chmod +x /home/AppSpace/frontend/deploy.sh
+sudo ln -sf /home/AppSpace/frontend/deploy.sh /usr/local/bin/res-restart
+```
+
+之后在任意目录执行 `res-restart` 即可。
+
 修改了 `frontend/` 下的页面代码后，需要重新构建：`docker-compose up -d --build`。
 更新 `resources/` 或 `cloned-ios-apps.json` 不需要重建，刷新页面即可。
 

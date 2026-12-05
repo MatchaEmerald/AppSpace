@@ -125,10 +125,15 @@
         <div class="addrow">
           <input id="shotAdd" placeholder="添加截图路径，如 resources/store-screenshots-web/xxx/01.webp" />
           <button class="btn btn--sm" type="button" id="shotAddBtn">添加</button>
+          <label class="btn btn--sm" data-upload hidden>上传截图<input type="file" id="shotFile" accept=".png,.jpg,.jpeg,.webp,.avif" multiple hidden /></label>
         </div>
 
         <div class="fields">
           <label class="wide">演示录屏路径<input name="video" placeholder="resources/demo-recordings-web/xxx.mp4" /></label>
+          <div class="wide" data-upload hidden>
+            <label class="btn btn--sm">上传录屏<input type="file" id="videoFile" accept=".mp4,.mov,.webm" hidden /></label>
+          </div>
+          <p class="wide muted" id="uploadStatus" hidden></p>
           <label class="wide">商店列表图序号（逗号分隔，展示位会跳过这些截图）<input name="storeListShots" placeholder="如 3,6" /></label>
           <label class="wide">产品信息（JSON，可留空）<textarea name="product" rows="14" spellcheck="false"></textarea></label>
         </div>
