@@ -1,0 +1,11 @@
+services:
+  appspace:
+    build: .
+    image: appspace-web
+    container_name: appspace-web
+    ports:
+      - "3000:3000"
+    volumes:
+      - ../resources:/app/resources:ro
+      - ../cloned-ios-apps.json:/app/cloned-ios-apps.json:ro
+    restart: unless-stopped

@@ -7,3 +7,8 @@ product-docs/
 .product-work/
 
 node_modules/
+tmp/
+
+# SQLite 数据库与后台密码
+data/
+.env

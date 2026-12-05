@@ -2,14 +2,14 @@
 /**
  * 零依赖静态服务器，支持 Range 请求（视频可拖动进度）。
  * 以项目根目录为站点根，访问 / 时跳转到 /web/。
- * 用法（在项目根目录）：node web/scripts/serve.js [port]      默认 8080，也可用环境变量 PORT
+ * 用法（在项目根目录）：node web/scripts/serve.js      固定端口 3000
  */
 const http = require("http");
 const fs = require("fs");
 const path = require("path");
 
 const root = path.resolve(__dirname, "..", "..");
-const port = Number(process.argv[2] || process.env.PORT || 8080);
+const port = 3000;
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -91,6 +91,13 @@ http
       fs.createReadStream(file).pipe(res);
     });
   })
+  .on("error", (err) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(`端口 ${port} 已被占用，请先关闭占用该端口的进程后再启动。`);
+      process.exit(1);
+    }
+    throw err;
+  })
   .listen(port, () => {
-    console.log(`Appspace 已启动：http://localhost:${port}`);
+    console.log(`Appspace 已启动：http://localhost:${port}/web/`);
   });

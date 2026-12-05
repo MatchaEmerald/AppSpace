@@ -3,6 +3,7 @@
 
   // 数据集里的素材路径都相对于项目根目录，而页面位于 web/ 下
   const PROJECT_ROOT = "../";
+  const API_URL = PROJECT_ROOT + "api/apps";
   const DATA_URL = PROJECT_ROOT + "cloned-ios-apps.json";
   const ICON_MANIFEST_URL = PROJECT_ROOT + "resources/app-icons-web/manifest.json";
 
@@ -75,6 +76,9 @@
     preview: byId("hoverPreview"),
     cursor: byId("cursor"),
     cursorLabel: byId("cursorLabel"),
+    cursorDot: $(".cursor__dot"),
+    cursorRing: $(".cursor__ring"),
+    cursorPulse: $(".cursor__pulse"),
     detail: byId("detail"),
     detailScroll: byId("detailScroll"),
     detailPos: byId("detailPos"),
@@ -280,7 +284,8 @@
       hue: h % 360,
       letter: (name.match(/[A-Za-z0-9\u4e00-\u9fa5]/) || ["A"])[0].toUpperCase(),
       haystack: `${name} ${raw.folder || ""} ${raw.bundleId || ""} ${product ? `${product.tagline || ""} ${product.category || ""}` : ""}`.toLowerCase(),
-      score: (video ? 2 : 0) + (shots.length ? 1 : 0),
+      featured: !!raw.featured,
+      score: (raw.sortWeight || 0) * 4 + (video ? 2 : 0) + (shots.length ? 1 : 0),
     };
   }
 
@@ -433,7 +438,10 @@
 
   const px = { visible: new Set(), offsets: new WeakMap(), io: null };
   px.io = new IntersectionObserver(
-    (entries) => entries.forEach((e) => (e.isIntersecting ? px.visible.add(e.target) : px.visible.delete(e.target))),
+    (entries) => {
+      entries.forEach((e) => (e.isIntersecting ? px.visible.add(e.target) : px.visible.delete(e.target)));
+      frame.dirty = true;
+    },
     { rootMargin: "25% 0px" }
   );
   function pxObserve(node) {
@@ -1243,7 +1251,15 @@
       },
       { passive: true }
     );
-    document.addEventListener("pointerdown", () => el.cursor.classList.add("is-down"));
+    document.addEventListener("pointerdown", (e) => {
+      if (e.pointerType !== "mouse") return;
+      el.cursor.classList.add("is-down");
+      const p = el.cursorPulse;
+      p.style.translate = `${e.clientX}px ${e.clientY}px`;
+      p.classList.remove("is-play");
+      void p.offsetWidth;
+      p.classList.add("is-play");
+    });
     document.addEventListener("pointerup", () => el.cursor.classList.remove("is-down"));
     document.documentElement.addEventListener("pointerleave", () => {
       setLabel("");
@@ -1263,15 +1279,15 @@
   }
   function updatePointer() {
     if (!finePointer) return;
-    const dot = el.cursor.firstElementChild;
-    const ring = el.cursor.lastElementChild;
+    const dot = el.cursorDot;
+    const ring = el.cursorRing;
     pointer.cx = lerp(pointer.cx, pointer.x, 0.2);
     pointer.cy = lerp(pointer.cy, pointer.y, 0.2);
     pointer.lx = lerp(pointer.lx, pointer.x, 0.16);
     pointer.ly = lerp(pointer.ly, pointer.y, 0.16);
-    dot.style.transform = `translate3d(${pointer.x}px,${pointer.y}px,0)`;
-    ring.style.transform = `translate3d(${pointer.cx.toFixed(1)}px,${pointer.cy.toFixed(1)}px,0)`;
-    el.cursorLabel.style.transform = `translate3d(${pointer.lx.toFixed(1)}px,${pointer.ly.toFixed(1)}px,0)`;
+    dot.style.translate = `${pointer.x}px ${pointer.y}px`;
+    ring.style.translate = `${pointer.cx.toFixed(1)}px ${pointer.cy.toFixed(1)}px`;
+    el.cursorLabel.style.translate = `${(pointer.lx + 14).toFixed(1)}px ${(pointer.ly + 14).toFixed(1)}px`;
     if (preview.app) {
       const w = el.preview.offsetWidth,
         h = el.preview.offsetHeight;
@@ -1282,7 +1298,8 @@
       const rot = clamp((tx - nx) * 0.04, -8, 8);
       pointer.px = nx;
       pointer.py = ny;
-      el.preview.style.transform = `translate3d(${nx.toFixed(1)}px,${ny.toFixed(1)}px,0) rotate(${rot.toFixed(2)}deg)`;
+      el.preview.style.translate = `${nx.toFixed(1)}px ${ny.toFixed(1)}px`;
+      el.preview.style.rotate = `${rot.toFixed(2)}deg`;
     }
   }
 
@@ -2024,7 +2041,7 @@
 
     let data, icons;
     try {
-      [data, icons] = await Promise.all([loadJSON(DATA_URL), loadJSON(ICON_MANIFEST_URL, true)]);
+      [data, icons] = await Promise.all([loadJSON(API_URL).catch(() => loadJSON(DATA_URL)), loadJSON(ICON_MANIFEST_URL, true)]);
     } catch (err) {
       el.empty.hidden = false;
       $("h3", el.empty).textContent = "无法读取作品数据";
@@ -2047,7 +2064,9 @@
     const rand = rng(daySeed);
     const candidates = state.apps.filter((a) => a.video && a.showcase.length >= 3);
     const withIcon = candidates.filter((a) => state.icons[a.id]);
-    const picks = shuffle(withIcon.length >= SPOT_COUNT ? withIcon : candidates, rand).slice(0, SPOT_COUNT);
+    const pinned = candidates.filter((a) => a.featured);
+    const pool = (withIcon.length >= SPOT_COUNT ? withIcon : candidates).filter((a) => !a.featured);
+    const picks = [...pinned, ...shuffle(pool, rand)].slice(0, SPOT_COUNT);
     buildSpotlight(picks);
     buildReel(state.apps, new Set(picks.map((a) => a.id)));
 
