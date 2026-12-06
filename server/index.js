@@ -84,11 +84,11 @@ const PUBLIC = {
 async function handleApi(req, res, pathname, params) {
   const m = req.method;
 
-  if (m === "GET" && PUBLIC[pathname]) {
-    return send(res, 200, PUBLIC[pathname](params), { "Cache-Control": "no-cache" });
-  }
+  // 允许独立部署的前台读取公开目录。登录与后台接口保持同源。
   const one = /^\/api\/apps\/([^/]+)$/.exec(pathname);
-  if (one && m === "GET") {
+  if (m === "GET" && (PUBLIC[pathname] || one)) {
+    res.setHeader("Access-Control-Allow-Origin", "*");
+    if (PUBLIC[pathname]) return send(res, 200, PUBLIC[pathname](params), { "Cache-Control": "no-cache" });
     let folder;
     try {
       folder = decodeURIComponent(one[1]);

@@ -2,7 +2,7 @@
 
 纯静态 H5 站点（原生 JS / CSS，无构建步骤，不需要 Node 服务器），由 Docker 里的 nginx 托管，固定端口 **3000**。
 
-作品数据全部来自后端接口（nginx 转发到 `server/`，见下文“与后端联动”），需要先启动后端。截图与录屏来自 `resources/` 或 OSS。
+作品数据来自后端公开接口。前台按访问地址选择本地服务或正式接口域名。截图与录屏来自 `resources/` 或 OSS。
 
 ## 目录要求
 
@@ -113,7 +113,16 @@ docker run -d --name appspace-frontend -p 3000:3000 `
 
 ## 与后端联动
 
-后端在宿主机上单独启动（项目根目录执行 `node server/index.js`，默认端口 3001，后台地址 `http://服务器:3001/admin/`）。nginx 只把下面的公开接口转发到环境变量 `API_UPSTREAM`，默认 `http://host.docker.internal:3001`，即宿主机的 3001 端口；登录和管理接口不经过前台暴露，且只放行 GET。
+本地后端从项目根目录运行 `node server/index.js`，默认端口为 3001。前台根据浏览器地址选择公开 API，适用于首页、作品详情、列表和搜索。
+
+| 前台访问方式 | 浏览器实际请求 |
+|---|---|
+| Node 本地联调，例如 `http://192.168.1.20:3001/` | 当前主机和端口的 `/api/`，手机访问时也使用电脑的局域网地址 |
+| 本地 Docker，例如 `http://localhost:3000/` | 同源 `/api/`，容器内的 nginx 转发到 `API_UPSTREAM`，默认目标为 `http://host.docker.internal:3001` |
+| 单独运行静态开发服务器，例如 `http://192.168.1.20:5173/` | 同一主机的 3001 端口；后端在另一台机器或端口时，可在 `assets/js/config.js` 的配置对象中指定 `localApiOrigin` |
+| 正式站点 | 直接请求 `https://lpbadmin.hukess.top/api/` |
+
+本地地址包括 localhost、局域网 IP 和 `.local` 主机名。后端允许浏览器跨域读取下列公开 GET 接口，前台请求不携带登录 Cookie。后台页面与管理接口由同一服务提供，正式入口是 `https://lpbadmin.hukess.top/admin/`，本地入口是 `http://localhost:3001/admin/`。
 
 | 页面区块 | 接口 | 请求时机 | 返回 |
 |---|---|---|---|
@@ -127,7 +136,7 @@ docker run -d --name appspace-frontend -p 3000:3000 `
 
 参数取值：`media` 为 `all` / `video` / `shots` / `any`（有视频或截图），`tech` 为 `Swift` / `OC` / `Flutter` / `RN` / `Other`，`sort` 为 `featured` / `name` / `shots` / `random`，`size` 最大 1000，`shots` 限制每条返回的展示截图张数（索引视图传 5，不传则返回全部）。首屏图墙与今日精选按 UTC 日期轮换。影院片单在后台维护，清空后前台隐藏影院。等待接口时各区块显示骨架屏。
 
-- 后端端口或地址不同：修改 `docker-compose.yml` 中的 `API_UPSTREAM` 后执行 `docker-compose up -d`。
+- 本地 Docker 代理的后端地址变更时，修改 `docker-compose.yml` 中的 `API_UPSTREAM` 后执行 `docker-compose up -d`。
 - 后端未启动时页面显示“无法读取作品数据”，必须先部署后端。
 
 ## 素材地址：本地 vs 打包后
@@ -146,9 +155,9 @@ docker run -d --name appspace-frontend -p 3000:3000 `
 
 ## 常见问题
 
-- **页面提示无法读取作品数据**：执行 `curl -i http://localhost:3000/api/stats`，返回 502 说明后端没有启动或 nginx 连不上后端，处理方法见下一条。
+- **正式页面提示无法读取作品数据**：检查 `https://lpbadmin.hukess.top/api/stats` 是否返回 JSON，以及响应是否包含 `Access-Control-Allow-Origin: *`。若返回 502，检查该域名的反向代理目标和 Node 服务。部署脚本默认检查这个正式接口，本地 Docker 可设置 `API_CHECK_URL=http://localhost:3000/api/stats`。
 - **图片或视频 404**：确认 `resources/` 已正确挂载，可执行 `docker exec appspace-frontend ls /usr/share/nginx/html/resources` 检查。
-- **后台改了数据前台不变**：执行 `curl -i http://localhost:3000/api/stats`，返回 502 说明 nginx 连不上后端，检查后端是否已启动、`API_UPSTREAM` 是否正确，以及云服务器安全组 / 防火墙是否拦截了容器访问宿主机 3001 端口。
+- **本地 Docker 读取不到作品**：执行 `curl -i http://localhost:3000/api/stats`，若返回 502，检查后端是否已启动以及容器是否能连接 `API_UPSTREAM`。
 - **Windows 上挂载很慢或看不到文件**：在 Docker Desktop 的 Settings → Resources → File sharing 中允许访问项目所在磁盘。
 
 ## 管理后台

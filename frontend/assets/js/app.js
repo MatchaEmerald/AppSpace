@@ -3,7 +3,25 @@
 
   // 数据里的素材路径相对于站点根（/resources）
   const PROJECT_ROOT = "/";
-  const API_ROOT = PROJECT_ROOT + "api/";
+  function isLocalHost(host) {
+    if (host.startsWith("[")) {
+      return host === "[::1]" || host === "[::]" || /^\[(?:f[cd][\da-f]{2}|fe[89ab][\da-f]):/.test(host);
+    }
+    if (/^(?:\d+\.){3}\d+$/.test(host)) {
+      const [first, second] = host.split(".").map(Number);
+      return first === 127 || first === 10 || (first === 192 && second === 168)
+        || (first === 172 && second >= 16 && second <= 31) || (first === 169 && second === 254)
+        || host === "0.0.0.0";
+    }
+    return !host.includes(".") || host.endsWith(".localhost") || host.endsWith(".local");
+  }
+
+  // 独立静态预览默认连接同一台机器的 Node 服务。Node 和 Docker 托管的页面提供同源 API。
+  const localOrigin = location.protocol === "file:" ? "http://127.0.0.1:3001" : `${location.protocol}//${location.hostname}:3001`;
+  const apiOrigin = isLocalHost(location.hostname.replace(/\.$/, ""))
+    ? window.APPSPACE_CONFIG?.localApiOrigin || localOrigin
+    : "https://lpbadmin.hukess.top";
+  const API_ROOT = new URL("/api/", apiOrigin).href;
 
   const PAGE_SIZE = 20;
   const INDEX_SIZE = 1000;
@@ -282,7 +300,7 @@
 
   async function api(path, params) {
     const qs = new URLSearchParams(Object.entries(params || {}).filter(([, v]) => v !== "" && v != null && v !== "all")).toString();
-    const res = await fetch(API_ROOT + path + (qs ? `?${qs}` : ""), { cache: "no-cache" });
+    const res = await fetch(API_ROOT + path + (qs ? `?${qs}` : ""), { cache: "no-cache", credentials: "omit" });
     if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
     return res.json();
   }
@@ -2225,7 +2243,7 @@
     } catch (err) {
       el.empty.hidden = false;
       $("h3", el.empty).textContent = "无法读取作品数据";
-      $("p:not(.empty__mark)", el.empty).innerHTML = `后端接口 <code>${esc(API_ROOT)}</code> 暂不可用（${esc(err.message)}）。本地调试请在项目根目录运行 <code>node server/index.js</code> 后访问 <code>http://localhost:3001/</code>。`;
+      $("p:not(.empty__mark)", el.empty).innerHTML = `后端接口 <code>${esc(API_ROOT)}</code> 暂不可用（${esc(err.message)}）。`;
       el.resetFilters.hidden = true;
       el.collection.scrollIntoView();
       return;

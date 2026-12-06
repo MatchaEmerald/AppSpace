@@ -8,10 +8,10 @@ ARG OSS_RESIZE=false
 COPY index.html /usr/share/nginx/html/
 COPY assets /usr/share/nginx/html/assets
 COPY nginx.conf.template /etc/nginx/templates/default.conf.template
-RUN printf 'window.APPSPACE_CONFIG = { assetBase: "%s", ossResize: %s };\n' "$ASSET_BASE" "$OSS_RESIZE" \
+RUN printf 'window.APPSPACE_CONFIG = { assetBase: "%s", ossResize: %s, localApiOrigin: location.origin };\n' "$ASSET_BASE" "$OSS_RESIZE" \
       > /usr/share/nginx/html/assets/js/config.js
 
-# 后端 API 地址，未启动后端时页面自动使用静态 JSON
+# 本地访问前台时，同源 /api 通过 nginx 转发到宿主机的后端服务
 ENV API_UPSTREAM=http://host.docker.internal:3001
 EXPOSE 3000
 

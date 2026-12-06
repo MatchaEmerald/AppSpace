@@ -7,11 +7,13 @@
 # 之后任意目录执行：res-restart
 #
 # 环境变量：FRONTEND_PORT（宿主机端口，默认 3000，需与 docker-compose.yml 一致）
+# API_CHECK_URL 可覆盖部署后的接口检查地址，本地 Docker 联调可指向本地代理。
 set -euo pipefail
 
 FRONTEND_DIR="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 REPO_DIR="$(dirname "$FRONTEND_DIR")"
 PORT="${FRONTEND_PORT:-3000}"
+API_CHECK_URL="${API_CHECK_URL:-https://lpbadmin.hukess.top/api/stats}"
 CONTAINER="appspace-frontend"
 LEGACY_CONTAINER="appspace-web"
 
@@ -58,8 +60,8 @@ if [ "${code:-}" != "200" ]; then
   fail "首页没有返回 200（最后一次状态码：${code:-无响应}），请查看上面的日志"
 fi
 
-api="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PORT/api/stats" || true)"
-echo "首页 200 · 后端接口 $api"
-[ "$api" = "200" ] || warn "后端接口不可用（状态码 $api），页面将显示“无法读取作品数据”。请在项目根目录启动后端：node server/index.js"
+api="$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$API_CHECK_URL" || true)"
+echo "首页 200 · $API_CHECK_URL · HTTP $api"
+[ "$api" = "200" ] || warn "后端接口不可用，请检查该地址的反向代理和 Node 服务。"
 
 printf '\n\033[1;32m部署完成\033[0m：http://服务器IP:%s/\n' "$PORT"

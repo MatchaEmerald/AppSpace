@@ -70,6 +70,15 @@ function serveStatic(req, res, pathname) {
     }
     const type = MIME[path.extname(file).toLowerCase()] || "application/octet-stream";
     const cache = /\.(html|json|css|js)$/i.test(file) ? "no-cache" : "public, max-age=86400";
+    // Node 同时托管本地前台与 API，使用浏览器访问的地址（含自定义端口与代理）。
+    if (located === "frontend/assets/js/config.js") {
+      fs.readFile(file, "utf8", (err, config) => {
+        if (err) return res.writeHead(500).end();
+        res.writeHead(200, { "Content-Type": type, "Cache-Control": cache });
+        res.end(req.method === "HEAD" ? undefined : config + "\nwindow.APPSPACE_CONFIG.localApiOrigin ??= location.origin;\n");
+      });
+      return;
+    }
     const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || "");
 
     if (range && (range[1] || range[2])) {
