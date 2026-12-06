@@ -12,3 +12,4 @@ tmp/
 # SQLite 数据库与后台密码
 data/
 .env
+.env.init.*

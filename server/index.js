@@ -24,10 +24,8 @@ const port = Number(process.argv[2] || process.env.PORT || 3001);
 const SEED_FILE = path.join(ROOT, "cloned-ios-apps.json");
 const BODY_LIMIT = 2 * 1024 * 1024;
 
-if (db.countApps() === 0 && fs.existsSync(SEED_FILE)) {
-  const stats = db.importItems(JSON.parse(fs.readFileSync(SEED_FILE, "utf8")).items || [], false);
-  console.log(`数据库为空，已从 cloned-ios-apps.json 导入 ${stats.inserted} 条作品`);
-}
+const initialized = db.initializeCatalog(SEED_FILE);
+if (initialized) console.log(`已从 cloned-ios-apps.json 初始化 ${initialized.inserted} 条作品`);
 
 function send(res, status, data, headers = {}) {
   let body = data === undefined ? "" : JSON.stringify(data);

@@ -1,0 +1,17 @@
+version: "3"
+
+services:
+  api:
+    build: .
+    image: appspace-api
+    restart: unless-stopped
+    user: "${APPSPACE_UID:-1000}:${APPSPACE_GID:-1000}"
+    ports:
+      - "${BACKEND_PORT:-3001}:3001"
+    environment:
+      DB_FILE: /app/data/appspace.db
+    volumes:
+      - ../data:/app/data
+      - ../.env:/app/.env:ro
+      - ../cloned-ios-apps.json:/app/cloned-ios-apps.json:ro
+      - ../resources:/app/resources:ro

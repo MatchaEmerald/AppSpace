@@ -8,6 +8,7 @@ const { DatabaseSync } = require("node:sqlite");
 test("旧库迁移、片单、全库名次与导出恢复", (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "appspace-catalog-"));
   const file = path.join(dir, "test.db");
+  const seed = path.join(dir, "seed.json");
   process.env.DB_FILE = file;
   const legacy = new DatabaseSync(file);
   legacy.exec(`
@@ -38,6 +39,7 @@ test("旧库迁移、片单、全库名次与导出恢复", (t) => {
   const catalog = require("../catalog");
   t.after(() => {
     db.close();
+    fs.rmSync(seed, { force: true });
     for (const suffix of ["", "-wal", "-shm"]) fs.rmSync(file + suffix, { force: true });
     fs.rmdirSync(dir);
   });
@@ -82,4 +84,13 @@ test("旧库迁移、片单、全库名次与导出恢复", (t) => {
   assert.deepEqual(db.exportAll().items, exported);
   assert.deepEqual(films(), []);
   assert.deepEqual(catalog.dashboard().collection.map((a) => a.folder), listed());
+
+  for (const a of db.listAdmin()) db.deleteApp(a.id);
+  fs.writeFileSync(seed, "{}");
+  assert.throws(() => db.initializeCatalog(seed), /items/);
+  fs.writeFileSync(seed, JSON.stringify({ items: exported }));
+  assert.equal(db.initializeCatalog(seed).inserted, exported.length);
+  for (const a of db.listAdmin()) db.deleteApp(a.id);
+  db.initializeCatalog(seed);
+  assert.equal(db.countApps(), 0);
 });

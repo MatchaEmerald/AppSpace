@@ -11,7 +11,7 @@ services:
     image: appspace-frontend
     container_name: appspace-frontend
     ports:
-      - "3000:3000"
+      - "${FRONTEND_PORT:-3000}:3000"
     environment:
       - API_UPSTREAM=http://host.docker.internal:3001
     extra_hosts:

@@ -412,32 +412,50 @@ function moveApp(id, position) {
 }
 
 // 按 folder 合并：新记录直接插入；已有记录在 overwrite 时更新数据字段，保留上下架、影院选择和排序
-function importItems(items, overwrite) {
+function mergeItems(items, overwrite) {
   const find = db.prepare("SELECT id FROM apps WHERE folder = ?");
   const stats = { inserted: 0, updated: 0, skipped: 0 };
-  tx(() => {
-    const firstImport = countApps() === 0;
-    for (const raw of items) {
-      const c = clean({
-        ...raw,
-        tech: TECHS.includes(raw.tech) ? raw.tech : "",
-        shots: raw.storeScreenshots,
-        video: raw.demoRecording,
-      });
-      const hit = find.get(c.folder);
-      if (!hit) {
-        if (raw.projectId != null && !/^[0-9A-F]{8}$/.test(raw.projectId)) throw new InputError("项目 ID 格式不正确");
-        insertRow(c, [...DATA_COLS, ...FLAG_COLS], raw.projectId);
-        stats.inserted++;
-      } else if (overwrite) {
-        updateRow(hit.id, c, DATA_COLS);
-        if (!c.video) db.prepare("UPDATE apps SET in_reel = 0 WHERE id = ?").run(hit.id);
-        stats.updated++;
-      } else stats.skipped++;
-    }
-    if (firstImport && !items.some((item) => Object.hasOwn(item, "inReel"))) initializeReel();
-  });
+  const firstImport = countApps() === 0;
+  for (const raw of items) {
+    const c = clean({
+      ...raw,
+      tech: TECHS.includes(raw.tech) ? raw.tech : "",
+      shots: raw.storeScreenshots,
+      video: raw.demoRecording,
+    });
+    const hit = find.get(c.folder);
+    if (!hit) {
+      if (raw.projectId != null && !/^[0-9A-F]{8}$/.test(raw.projectId)) throw new InputError("项目 ID 格式不正确");
+      insertRow(c, [...DATA_COLS, ...FLAG_COLS], raw.projectId);
+      stats.inserted++;
+    } else if (overwrite) {
+      updateRow(hit.id, c, DATA_COLS);
+      if (!c.video) db.prepare("UPDATE apps SET in_reel = 0 WHERE id = ?").run(hit.id);
+      stats.updated++;
+    } else stats.skipped++;
+  }
+  if (firstImport && !items.some((item) => Object.hasOwn(item, "inReel"))) initializeReel();
   return stats;
+}
+
+function importItems(items, overwrite) {
+  return tx(() => mergeItems(items, overwrite));
+}
+
+// 版本 1 表示作品库已初始化。与种子数据一起提交，清空作品后重启也会保留空库。
+function initializeCatalog(seedFile) {
+  return tx(() => {
+    if (db.prepare("PRAGMA user_version").get().user_version !== 0) return;
+    let stats;
+    if (countApps() === 0) {
+      if (!fs.existsSync(seedFile)) return;
+      const seed = JSON.parse(fs.readFileSync(seedFile, "utf8"));
+      if (!Array.isArray(seed?.items)) throw new Error("初始作品文件缺少 items 数组");
+      stats = mergeItems(seed.items, false);
+    }
+    db.exec("PRAGMA user_version = 1");
+    return stats;
+  });
 }
 
 function countApps() {
@@ -477,6 +495,7 @@ module.exports = {
   setFlags,
   moveApp,
   importItems,
+  initializeCatalog,
   countApps,
   dataVersion,
   sessions,

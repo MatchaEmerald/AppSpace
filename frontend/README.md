@@ -10,9 +10,10 @@
 
 ```
 Appspace/
-├── cloned-ios-apps.json   # 作品初始数据，后端数据库为空时自动导入
+├── cloned-ios-apps.json   # 新作品库首次启动时导入的初始数据
+├── data/                 # 宿主机上的 SQLite 数据目录
 ├── resources/             # 商店截图与演示录屏（体积较大，不打进镜像）
-├── server/                # 后端 + 后台（Node 项目，独立启动）
+├── server/                # Node API、管理后台及独立的 Docker Compose 配置
 └── frontend/              # 本目录
     ├── Dockerfile
     ├── docker-compose.yml
@@ -90,13 +91,17 @@ hash -r
 
 | 命令 | 行为 |
 |---|---|
-| `res-web` | 拉取代码，重建前端镜像和 `frontend` 容器，然后检查本机首页 |
-| `res-api` | 拉取代码，按宿主机 TCP 端口定位已有的后端 Compose 容器，原地重启并检查 `/api/stats` |
-| `res-api --build` | 使用识别出的原 Compose 项目和配置重建指定后端服务，适用于 Compose 配置含 `build` 且代码打包进镜像的部署 |
+| `res-web` | 拉取代码，在现有前端 Compose 项目中构建并重启 `frontend`，检查本机首页和 `https://lpbing.hukess.top/` |
+| `res-api` | 拉取代码，使用 `server/docker-compose.yml` 构建并启动 `appspace-api` 项目中的 `api`，检查本机及正式域名的 `/api/stats`。首次部署和以后更新都使用这条命令 |
 
-默认前端宿主机端口为 3000，后端为 3001。其他端口可通过 `FRONTEND_PORT=8000 res-web` 或 `BACKEND_PORT=13001 res-api` 指定。后端容器处于停止状态时也可按原有固定端口定位。没有匹配或匹配多个容器时，脚本会提示核对映射。
+默认宿主机端口为前端 3000、后端 3001。其他端口可以通过 `FRONTEND_PORT=8000 res-web` 或 `BACKEND_PORT=13001 res-api` 指定。自定义端口请在后续部署时沿用，并同步修改对应域名的反向代理。
 
-后端绑定挂载本仓库源码时，`res-api` 会加载拉取后的代码；镜像内的源码随镜像构建更新。重建前请确认 SQLite 数据目录已挂载到宿主机或持久卷，容器可写层中的文件会随重建丢失。
+#### 已有前端时首次上线后端
+
+1. 在后端宿主机运行 `res-api`。脚本会创建后端容器，将仓库的 `data/` 挂载到 `/app/data`。SQLite 使用 `data/appspace.db`，新库会从 `cloned-ios-apps.json` 初始化一次。重建会保留项目编辑、排序以及主动清空的作品库。
+2. 后台登录密码取自仓库根目录的 `.env`。首次部署如果缺少这个文件，脚本会创建仅部署账号可读写的文件并生成随机 `ADMIN_PASSWORD`。已有配置原样沿用，请确认其中已设置 `ADMIN_PASSWORD`。OSS 上传密钥可按 `.env.example` 补充。修改配置后再运行 `res-api` 生效。
+3. 将 `lpbadmin.hukess.top` 的 `/` 反向代理到后端。若 Nginx 在同一宿主机上运行，默认上游为 `http://127.0.0.1:3001`，转发 `Host` 和 `X-Forwarded-Proto`。若 Nginx 在容器或其他主机上，使用它能够访问的后端宿主机地址。
+4. 确认 `https://lpbadmin.hukess.top/api/stats` 返回作品统计 JSON，并可访问 `https://lpbadmin.hukess.top/admin/`。然后在前端宿主机运行 `res-web`，更新线上前端的接口地址。以后按改动范围运行对应命令即可。
 
 修改了 `frontend/` 下的页面代码后，需要重新构建：`docker-compose up -d --build`。
 更新 `resources/` 或在后台修改作品不需要重建，刷新页面即可。
@@ -131,7 +136,7 @@ docker run -d --name appspace-frontend -p 3000:3000 `
 
 ## 更换对外端口
 
-容器内固定监听 3000，页面在根路径。若宿主机 3000 已被占用，只改映射的左侧端口，例如在 `docker-compose.yml` 中改为 `"8000:3000"`，然后访问 <http://localhost:8000/>。
+容器内固定监听 3000，页面在根路径。若宿主机 3000 已被占用，可运行 `FRONTEND_PORT=8000 res-web`，然后访问 <http://localhost:8000/>。
 
 ## 与后端联动
 
