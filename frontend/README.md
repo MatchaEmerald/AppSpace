@@ -80,14 +80,15 @@ hash -r
 command -v res-web res-api
 ```
 
-旧安装可能叫 `res-start` 或 `res-restart`。先用 `type -a res-start res-restart` 查看来源，确认是旧命令后删除对应入口。旧全局命令装在 `/usr/local/bin` 时执行以下命令。
+删除旧的 `res-start` 时，先用 `type -a res-start` 查看来源。旧软链接的目标文件已改名时，仍可用 `ls -l /usr/local/bin/res-start` 找到链接。确认旧入口位于 `/usr/local/bin` 后执行以下命令。
 
 ```bash
-sudo rm -f -- /usr/local/bin/res-start /usr/local/bin/res-restart
+sudo rm -f -- /usr/local/bin/res-start
 hash -r
+type -a res-start
 ```
 
-若 `type -a` 显示了其他安装路径，请使用实际路径。若显示 Bash 别名或函数，从定义它的 `~/.bashrc` 或 `~/.bash_profile` 删除对应定义，重新打开终端。
+最后一条提示找不到命令即表示清理完成。若 `type -a` 显示了其他安装路径，请使用实际路径。若显示 Bash 别名或函数，从定义它的启动文件（如 `~/.bashrc`）删除对应定义，重新打开终端。曾用旧名 `res-restart` 安装的入口也可按同样方式单独清理。
 
 | 命令 | 行为 |
 |---|---|
@@ -102,6 +103,18 @@ hash -r
 2. 后台登录密码取自仓库根目录的 `.env`。首次部署如果缺少这个文件，脚本会创建仅部署账号可读写的文件并生成随机 `ADMIN_PASSWORD`。已有配置原样沿用，请确认其中已设置 `ADMIN_PASSWORD`。OSS 上传密钥可按 `.env.example` 补充。修改配置后再运行 `res-api` 生效。
 3. 将 `lpbadmin.hukess.top` 的 `/` 反向代理到后端。若 Nginx 在同一宿主机上运行，默认上游为 `http://127.0.0.1:3001`，转发 `Host` 和 `X-Forwarded-Proto`。若 Nginx 在容器或其他主机上，使用它能够访问的后端宿主机地址。
 4. 确认 `https://lpbadmin.hukess.top/api/stats` 返回作品统计 JSON，并可访问 `https://lpbadmin.hukess.top/admin/`。然后在前端宿主机运行 `res-web`，更新线上前端的接口地址。以后按改动范围运行对应命令即可。
+
+#### 后端构建时无法拉取 Node 基础镜像
+
+若日志停在 `load metadata for docker.io/library/node:24-bookworm-slim`，说明失败发生在取得基础镜像的阶段。`res-api` 默认使用 Docker Hub，构建失败时会从 Amazon ECR Public 的 Docker 官方镜像仓库再试一次。服务器上已生成的 `.env` 可以继续使用。要直接使用备用源，在后端宿主机运行：
+
+```bash
+cd /home/AppSpace
+git pull --ff-only
+APPSPACE_NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim res-api
+```
+
+若备用源也报拉取错误，可在服务器上单独执行 `docker pull public.ecr.aws/docker/library/node:24-bookworm-slim` 查看 Docker 守护进程返回的错误。如果服务器使用私有镜像仓库，把同一官方镜像同步到该仓库，并将 `APPSPACE_NODE_IMAGE` 设为完整镜像地址。显式指定镜像时，脚本只使用该地址。
 
 修改了 `frontend/` 下的页面代码后，需要重新构建：`docker-compose up -d --build`。
 更新 `resources/` 或在后台修改作品不需要重建，刷新页面即可。

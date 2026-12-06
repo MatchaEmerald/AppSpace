@@ -2,7 +2,10 @@ version: "3"
 
 services:
   api:
-    build: .
+    build:
+      context: .
+      args:
+        NODE_BASE_IMAGE: "${APPSPACE_NODE_IMAGE:-node:24-bookworm-slim}"
     image: appspace-api
     restart: unless-stopped
     user: "${APPSPACE_UID:-1000}:${APPSPACE_GID:-1000}"

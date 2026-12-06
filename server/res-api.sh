@@ -43,7 +43,14 @@ APPSPACE_GID=$(id -g)
 export APPSPACE_UID APPSPACE_GID
 cd "$repo/server"
 compose+=(-p appspace-api -f docker-compose.yml)
-"${compose[@]}" up -d --build --force-recreate --no-deps api
+if [[ -n ${APPSPACE_NODE_IMAGE:-} ]]; then
+  "${compose[@]}" build api
+elif ! "${compose[@]}" build api; then
+  export APPSPACE_NODE_IMAGE=public.ecr.aws/docker/library/node:24-bookworm-slim
+  printf '默认源构建失败，改用 %s 重试。\n' "$APPSPACE_NODE_IMAGE" >&2
+  "${compose[@]}" build api || fail "后端镜像构建失败。请查看上方构建日志；若基础镜像仍无法拉取，可通过 APPSPACE_NODE_IMAGE 指定服务器可访问的等价 Node 24 镜像。"
+fi
+"${compose[@]}" up -d --no-build --force-recreate --no-deps api
 
 local_url="http://127.0.0.1:$BACKEND_PORT/api/stats"
 for _ in {1..20}; do
