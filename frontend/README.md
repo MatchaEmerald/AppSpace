@@ -65,16 +65,38 @@ docker-compose restart      # 重启
 docker-compose down         # 停止并移除容器
 ```
 
-### 一键更新（拉取代码并重启）
+### 安装前后端重启命令
 
-`deploy.sh` 会依次执行 `git pull`、重建并重启容器，然后检查首页和后端接口是否可访问。首次在服务器上把它装成全局命令：
+在 Linux 服务器上进入实际部署代码的仓库。以下示例使用原安装路径 `/home/AppSpace`。前后端分别部署时，在各自的 Docker 宿主机安装对应命令即可。
 
 ```bash
-chmod +x /home/AppSpace/frontend/deploy.sh
-sudo ln -sf /home/AppSpace/frontend/deploy.sh /usr/local/bin/res-restart
+cd /home/AppSpace
+git pull --ff-only
+chmod +x frontend/res-web.sh server/res-api.sh
+sudo ln -sfn "$PWD/frontend/res-web.sh" /usr/local/bin/res-web
+sudo ln -sfn "$PWD/server/res-api.sh" /usr/local/bin/res-api
+hash -r
+command -v res-web res-api
 ```
 
-之后在任意目录执行 `res-restart` 即可。
+旧安装可能叫 `res-start` 或 `res-restart`。先用 `type -a res-start res-restart` 查看来源，确认是旧命令后删除对应入口。旧全局命令装在 `/usr/local/bin` 时执行以下命令。
+
+```bash
+sudo rm -f -- /usr/local/bin/res-start /usr/local/bin/res-restart
+hash -r
+```
+
+若 `type -a` 显示了其他安装路径，请使用实际路径。若显示 Bash 别名或函数，从定义它的 `~/.bashrc` 或 `~/.bash_profile` 删除对应定义，重新打开终端。
+
+| 命令 | 行为 |
+|---|---|
+| `res-web` | 拉取代码，重建前端镜像和 `frontend` 容器，然后检查本机首页 |
+| `res-api` | 拉取代码，按宿主机 TCP 端口定位已有的后端 Compose 容器，原地重启并检查 `/api/stats` |
+| `res-api --build` | 使用识别出的原 Compose 项目和配置重建指定后端服务，适用于 Compose 配置含 `build` 且代码打包进镜像的部署 |
+
+默认前端宿主机端口为 3000，后端为 3001。其他端口可通过 `FRONTEND_PORT=8000 res-web` 或 `BACKEND_PORT=13001 res-api` 指定。后端容器处于停止状态时也可按原有固定端口定位。没有匹配或匹配多个容器时，脚本会提示核对映射。
+
+后端绑定挂载本仓库源码时，`res-api` 会加载拉取后的代码；镜像内的源码随镜像构建更新。重建前请确认 SQLite 数据目录已挂载到宿主机或持久卷，容器可写层中的文件会随重建丢失。
 
 修改了 `frontend/` 下的页面代码后，需要重新构建：`docker-compose up -d --build`。
 更新 `resources/` 或在后台修改作品不需要重建，刷新页面即可。
@@ -155,7 +177,7 @@ docker run -d --name appspace-frontend -p 3000:3000 `
 
 ## 常见问题
 
-- **正式页面提示无法读取作品数据**：检查 `https://lpbadmin.hukess.top/api/stats` 是否返回 JSON，以及响应是否包含 `Access-Control-Allow-Origin: *`。若返回 502，检查该域名的反向代理目标和 Node 服务。部署脚本默认检查这个正式接口，本地 Docker 可设置 `API_CHECK_URL=http://localhost:3000/api/stats`。
+- **正式页面提示无法读取作品数据**：检查 `https://lpbadmin.hukess.top/api/stats` 是否返回 JSON，以及响应是否包含 `Access-Control-Allow-Origin: *`。若返回 502，检查该域名的反向代理目标和 Node 服务。`res-api` 会在本机接口就绪后检查这个正式接口，可通过 `API_CHECK_URL` 覆盖检查地址。
 - **图片或视频 404**：确认 `resources/` 已正确挂载，可执行 `docker exec appspace-frontend ls /usr/share/nginx/html/resources` 检查。
 - **本地 Docker 读取不到作品**：执行 `curl -i http://localhost:3000/api/stats`，若返回 502，检查后端是否已启动以及容器是否能连接 `API_UPSTREAM`。
 - **Windows 上挂载很慢或看不到文件**：在 Docker Desktop 的 Settings → Resources → File sharing 中允许访问项目所在磁盘。
