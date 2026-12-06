@@ -10,6 +10,7 @@
     reel: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
     image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.4"/><path d="m4 17 5-5 4 4 3-3 5 5"/>',
     stack: '<path d="m12 3 10 5-10 5L2 8zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
+    star: '<path d="m12 3 2.8 5.7 6.3.9-4.6 4.5 1.1 6.3-5.6-3-5.6 3 1.1-6.3L3 9.6l6.2-.9z"/>',
     expand: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
     trash: '<path d="M4 7h16m-12 0 1 13h6l1-13M9 7V4h6v3"/>',
     left: '<path d="m14 5-7 7 7 7"/>',
@@ -18,7 +19,7 @@
     logout: '<path d="M10 4H4v16h6m5-12 4 4-4 4m-7-4h11"/>',
   };
   const icon = (name) => `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
-  const onList = document.body.dataset.page === "apps";
+  const page = document.body.dataset.page;
   const nav = (active, href, name, glyph) => `<a href="${href}" ${active ? 'aria-current="page"' : ''}>${icon(glyph)}${name}</a>`;
   document.body.insertAdjacentHTML("afterbegin", `
     <section class="login" id="login" hidden><form class="login__card" id="loginForm">
@@ -28,7 +29,7 @@
     </form></section>
     <aside class="sidebar" id="sidebar" hidden>
       <a class="brand" href="./"><img src="logo.svg" width="36" height="36" alt=""><span>Appspace<small>作品馆管理后台</small></span></a>
-      <nav aria-label="后台导航">${nav(!onList, "./", "首页看板", "dashboard")}${nav(onList, "apps.html", "作品管理", "apps")}</nav>
+      <nav aria-label="后台导航">${nav(page === "dashboard", "./", "首页看板", "dashboard")}${nav(page === "spotlight", "spotlight.html", "今日精选", "star")}${nav(page === "apps", "apps.html", "作品管理", "apps")}</nav>
       <div class="preferences"><label for="fontSize">界面字号</label>
         <select id="fontSize"><option value="14">紧凑</option><option value="16">标准</option><option value="18">大号</option><option value="20">特大</option></select>
         <button class="signout" id="logout" type="button">${icon("logout")}退出登录</button>

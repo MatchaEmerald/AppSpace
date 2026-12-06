@@ -4,12 +4,12 @@
  */
 const db = require("./db");
 const icons = require("./icons");
+const picks = require("./spotlight");
 
 const TECHS = ["Swift", "OC", "Flutter", "RN", "Other"];
 const MEDIA = ["all", "video", "shots", "any"];
 const SORTS = ["featured", "name", "shots", "random"];
 const WALL_COUNT = 24;
-const SPOT_COUNT = 5;
 const SEARCH_LIMIT = 40;
 const MAX_PAGE_SIZE = 1000;
 
@@ -43,18 +43,9 @@ function normTech(raw) {
   return "Other";
 }
 
-// 截图按文件名里的序号排列，与前台展示顺序一致
-const seqNo = (p, k) => {
-  const m = /(\d+)\.[a-z0-9]+$/i.exec(p);
-  return m ? parseInt(m[1], 10) : k + 1;
-};
-
 function prepare(raw, order) {
   const name = (raw.name || raw.folder || "未命名").trim();
-  const sorted = (raw.storeScreenshots || []).map((p, k) => ({ p, no: seqNo(p, k) })).sort((a, b) => a.no - b.no);
-  // 商店列表图（内购价目页）不适合作展示
-  const storeList = new Set(Array.isArray(raw.storeListShots) ? raw.storeListShots : []);
-  const clean = sorted.filter((s) => !storeList.has(s.no));
+  const media = picks.prepareShots(raw.storeScreenshots || [], raw.storeListShots);
   const video = !!raw.demoRecording;
   const product = raw.product && typeof raw.product === "object" ? raw.product : null;
   return {
@@ -65,14 +56,12 @@ function prepare(raw, order) {
     tech: normTech(raw),
     order,
     product,
-    shots: sorted.map((s) => s.p),
-    showcase: (clean.length ? clean : sorted).map((s) => s.p),
-    shotCount: sorted.length,
+    ...media,
+    shotCount: media.shots.length,
     video,
-    media: sorted.length + (video ? 1 : 0),
-    cleanFirst: !!sorted.length && !storeList.has(sorted[0].no),
+    media: media.shots.length + (video ? 1 : 0),
     inReel: !!raw.inReel,
-    score: (raw.sortWeight || 0) * 4 + (video ? 2 : 0) + (sorted.length ? 1 : 0),
+    score: (raw.sortWeight || 0) * 4 + (video ? 2 : 0) + (media.shots.length ? 1 : 0),
     haystack: `${raw.projectId} ${name} ${raw.folder || ""} ${raw.bundleId || ""} ${product ? `${product.tagline || ""} ${product.category || ""}` : ""}`.toLowerCase(),
   };
 }
@@ -164,19 +153,26 @@ function daily() {
   const rank = (a) => (a.video ? 2 : 0) + (a.shotCount >= 5 ? 1 : 0);
   const wall = [3, 2, 1, 0].flatMap((r) => shuffle(firsts.filter((a) => rank(a) === r), wallRand)).slice(0, WALL_COUNT);
 
-  const candidates = c.apps.filter((a) => a.video && a.showcase.length >= 3);
+  const candidates = c.apps.filter((a) => picks.eligible(a.video, a.showcase));
   const withIcon = candidates.filter((a) => icons.get(a.id));
-  const spotlight = shuffle(withIcon.length >= SPOT_COUNT ? withIcon : candidates, rng(seed)).slice(0, SPOT_COUNT);
+  const automatic = shuffle(withIcon.length >= picks.LIMIT ? withIcon : candidates, rng(seed)).slice(0, picks.LIMIT);
+  const selected = candidates.filter((a) => a.raw.spotlightPosition).sort((a, b) => a.raw.spotlightPosition - b.raw.spotlightPosition);
+  const spotlight = [...new Set([...selected, ...automatic])].slice(0, picks.LIMIT);
   const videos = c.apps.filter((a) => a.video);
   const reel = videos.filter((a) => a.inReel);
 
-  c.daily = { seed, wall, spotlight, reel, videoCount: videos.length };
+  c.daily = { seed, wall, spotlight, selected, automatic, candidates, reel, videoCount: videos.length };
   return c.daily;
 }
 
 // 大图墙只需要每个作品的首张截图
 const wall = () => ({ items: daily().wall.map((a) => a.shots[0]) });
 const spotlight = () => ({ items: daily().spotlight.map(spotCard) });
+function spotlightEditor() {
+  const { candidates, selected, automatic } = daily();
+  const projectId = (a) => a.raw.projectId;
+  return { limit: picks.LIMIT, candidates: candidates.map(ident), selected: selected.map(projectId), automatic: automatic.map(projectId) };
+}
 function reel() {
   const d = daily();
   return { total: d.videoCount, items: d.reel.map(reelCard) };
@@ -280,4 +276,4 @@ function dashboard() {
   };
 }
 
-module.exports = { dashboard, stats, wall, spotlight, reel, list, detail, search };
+module.exports = { dashboard, stats, wall, spotlight, spotlightEditor, reel, list, detail, search };

@@ -2,6 +2,7 @@ const fs = require("fs");
 const path = require("path");
 const { createHash } = require("crypto");
 const products = require("./products");
+const picks = require("./spotlight");
 
 // node:sqlite 在 Node 24 仍标记为实验特性，加载时会打印一条警告
 const emitWarning = process.emitWarning;
@@ -112,6 +113,10 @@ function initializeReel() {
 tx(() => {
   products.createTables(db);
   const columns = db.prepare("PRAGMA table_info(apps)").all().map((c) => c.name);
+  if (!columns.includes("spotlight_position")) {
+    db.exec(`ALTER TABLE apps ADD COLUMN spotlight_position INTEGER CHECK (spotlight_position BETWEEN 1 AND ${picks.LIMIT})`);
+  }
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS apps_spotlight_position ON apps(spotlight_position) WHERE spotlight_position IS NOT NULL");
   if (columns.includes("product")) {
     for (const row of db.prepare("SELECT id, folder, product FROM apps WHERE product IS NOT NULL").all()) {
       try {
@@ -174,6 +179,7 @@ function toItem(row, media, product, internal) {
   });
   const listShots = parseJSON(row.store_list_shots, null);
   if (listShots) item.storeListShots = listShots;
+  if (row.spotlight_position != null) item.spotlightPosition = row.spotlight_position;
   item.inReel = !!row.in_reel;
   item.sortWeight = row.sort_weight;
   if (internal) item.visible = !!row.visible;
@@ -340,6 +346,9 @@ function updateRow(id, c, cols) {
   db.prepare(sql).run(...cols.map((k) => c[k]), id);
   writeMedia(id, c.shots, c.video);
   products.write(db, id, c.product);
+  if ((cols.includes("visible") && !c.visible) || !picks.eligible(c.video, picks.prepareShots(c.shots, parseJSON(c.store_list_shots, [])).showcase)) {
+    db.prepare("UPDATE apps SET spotlight_position = NULL WHERE id = ? AND spotlight_position IS NOT NULL").run(id);
+  }
 }
 
 function uniqueGuard(fn) {
@@ -376,6 +385,7 @@ function updateFlags(ids, flags) {
   const sets = [];
   const vals = [];
   if (typeof flags.visible === "boolean") sets.push("visible = ?"), vals.push(flags.visible ? 1 : 0);
+  if (flags.visible === false) sets.push("spotlight_position = NULL");
   if (typeof flags.inReel === "boolean") {
     if (flags.inReel && db.prepare(`SELECT 1 FROM apps WHERE id IN (${ids.map(() => "?").join(",")})
       AND NOT EXISTS (SELECT 1 FROM media WHERE app_id = apps.id AND type = 'video') LIMIT 1`).get(...ids)) {
@@ -391,6 +401,27 @@ function updateFlags(ids, flags) {
 
 function setFlags(ids, flags) {
   return tx(() => updateFlags(ids, flags));
+}
+
+function writeSpotlight(selected, previous, positions) {
+  const validList = (ids) => Array.isArray(ids) && ids.length <= picks.LIMIT && new Set(ids).size === ids.length &&
+    ids.every((id) => typeof id === "string" && /^[0-9A-F]{8}$/.test(id));
+  if (!validList(selected) || !validList(previous)) throw new InputError(`请选择最多 ${picks.LIMIT} 款不同的作品`);
+  const current = db.prepare("SELECT project_id FROM apps WHERE spotlight_position IS NOT NULL ORDER BY spotlight_position").all();
+  if (current.length !== previous.length || current.some((r, i) => r.project_id !== previous[i])) {
+    throw new InputError("精选名单已变更，请重新载入后编辑", 409);
+  }
+  const find = db.prepare("SELECT id, visible, store_list_shots FROM apps WHERE project_id = ?");
+  for (const code of selected) {
+    const row = find.get(code);
+    const media = row?.visible && mediaByApp(row.id).get(row.id);
+    if (!media || !picks.eligible(media.video, picks.prepareShots(media.shots, parseJSON(row.store_list_shots, [])).showcase)) {
+      throw new InputError(`作品 ${code} 已不可选，请重新载入候选作品`, 409);
+    }
+  }
+  db.exec("UPDATE apps SET spotlight_position = NULL WHERE spotlight_position IS NOT NULL");
+  const assign = db.prepare("UPDATE apps SET spotlight_position = ? WHERE project_id = ?");
+  selected.forEach((code, i) => assign.run(positions ? positions[i] : i + 1, code));
 }
 
 // 排名相对于全库，包括下架作品和其他筛选页中的作品。
@@ -435,6 +466,13 @@ function mergeItems(items, overwrite) {
     } else stats.skipped++;
   }
   if (firstImport && !items.some((item) => Object.hasOwn(item, "inReel"))) initializeReel();
+  if (firstImport) {
+    const selected = items.filter((item) => item.spotlightPosition != null).sort((a, b) => a.spotlightPosition - b.spotlightPosition);
+    if (selected.some(({ spotlightPosition: pos }, i) => !Number.isInteger(pos) || pos < 1 || pos > picks.LIMIT || pos === selected[i - 1]?.spotlightPosition)) {
+      throw new InputError("今日精选名次无效或重复");
+    }
+    if (selected.length) writeSpotlight(selected.map((item) => item.projectId), [], selected.map((item) => item.spotlightPosition));
+  }
   return stats;
 }
 
@@ -493,6 +531,7 @@ module.exports = {
   updateApp,
   deleteApp,
   setFlags,
+  setSpotlight: (selected, previous) => tx(() => writeSpotlight(selected, previous)),
   moveApp,
   importItems,
   initializeCatalog,

@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>今日精选 · Appspace</title>
+  <link rel="icon" href="logo.svg">
+  <link rel="stylesheet" href="admin.css">
+  <link rel="stylesheet" href="spotlight.css">
+</head>
+<body data-page="spotlight">
+  <main class="app" id="app" hidden>
+    <header class="page-head">
+      <div><h1>今日精选</h1><p>手选作品按指定顺序优先展示，剩余位置每天自动补齐。</p></div>
+      <div class="actions">
+        <button class="btn" id="revert" type="button" disabled>撤销修改</button>
+        <button class="btn btn--primary" id="save" type="button" disabled>保存精选</button>
+      </div>
+    </header>
+    <div class="spot-feedback"><span id="feedback" role="status"></span><button class="btn btn--sm" type="button" id="reload" hidden>重新载入</button></div>
+    <div class="spot-layout">
+      <section class="panel">
+        <header class="panel-head"><div><h2>展示顺序</h2><small id="counts"></small></div></header>
+        <ol id="lineup" class="spot-list" aria-label="首页展示顺序预览"></ol>
+        <small class="muted">取消固定后，作品仍可能被每日自动选中。</small>
+      </section>
+      <section class="panel">
+        <header class="panel-head"><div><h2>候选作品</h2><small>已上架、有演示录屏，且至少有 3 张展示图。失去资格的作品会移出精选。</small></div></header>
+        <input id="search" type="search" aria-label="搜索候选作品" placeholder="搜索名称、项目 ID 或目录">
+        <div class="spot-results" id="results" aria-label="搜索结果"></div>
+        <button type="button" class="btn btn--sm" id="more" hidden>显示更多</button>
+      </section>
+    </div>
+  </main>
+  <script src="shell.js" defer></script>
+  <script src="spotlight.js" defer></script>
+</body>
+</html>

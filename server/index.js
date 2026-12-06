@@ -115,6 +115,13 @@ async function handleApi(req, res, pathname, params) {
   if (sub === "/me" && m === "GET") return send(res, 200, { ok: true, upload: oss.enabled });
 
   if (sub === "/dashboard" && m === "GET") return send(res, 200, catalog.dashboard());
+  if (sub === "/spotlight") {
+    if (m === "PUT") {
+      const body = await readBody(req);
+      db.setSpotlight(body?.selected, body?.previous);
+    }
+    if (m === "GET" || m === "PUT") return send(res, 200, catalog.spotlightEditor());
+  }
   if (sub === "/apps/move" && m === "POST") {
     const { id, position } = await readBody(req);
     db.moveApp(id, position);

@@ -84,7 +84,7 @@
           <div class="film-strip">${films || '<p class="empty">片单为空。可在作品管理中将带录屏的作品加入影院。</p>'}</div>
         </section>
         <div class="panel-pair"><section class="panel">
-          ${section("今日精选", "从有录屏及至少三张展示图的作品中每日选取")}
+          ${section("今日精选", "按前台展示顺序排列，空位每日自动补齐", "spotlight.html", "管理精选")}
           ${rows(d.spotlight, true)}</section>
           <section class="panel">${section("全部作品", "前台默认顺序 · 前五项", "apps.html", "管理顺序")}
           ${rows(d.collection, false)}</section></div>`;
