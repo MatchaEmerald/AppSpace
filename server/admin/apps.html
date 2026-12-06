@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>作品管理 · Appspace</title>
+  <link rel="icon" href="logo.svg">
+  <link rel="stylesheet" href="admin.css">
+</head>
+<body data-page="apps">
+  <main class="app" id="app" hidden>
+    <header class="page-head"><div><h1>作品管理</h1><p><span id="stats"></span></p></div><div class="actions"><a class="btn" href="/api/admin/export" download>导出数据</a><button class="btn btn--primary" type="button" id="create">＋ 新建作品</button></div></header>
+    <div class="toolbar">
+      <input id="q" aria-label="搜索作品" type="search" placeholder="名称、项目 ID、目录或简介" autocomplete="off" />
+      <select id="fTech" aria-label="技术栈">
+        <option value="">全部技术栈</option>
+        <option value="Swift">Swift</option>
+        <option value="OC">Objective-C</option>
+        <option value="Flutter">Flutter</option>
+        <option value="RN">React Native</option>
+        <option value="Other">其他</option>
+      </select>
+      <select id="fMedia" aria-label="素材类型">
+        <option value="">全部素材</option>
+        <option value="video">有视频</option>
+        <option value="shots">有截图</option>
+        <option value="none">无截图</option>
+      </select>
+      <select id="fStatus" aria-label="展示状态">
+        <option value="">全部状态</option>
+        <option value="on">已上架</option>
+        <option value="off">已下架</option>
+        <option value="inReel">已选入影院</option>
+      </select>
+      <span class="grow"></span>
+      <button id="clearFilters" type="button" class="btn btn--ghost" hidden>清除筛选</button>
+    </div>
+
+    <div class="batch" id="batch" hidden>
+      <span id="batchCount"></span>
+      <button class="btn btn--sm" type="button" data-batch="visible" data-value="1">上架</button>
+      <button class="btn btn--sm" type="button" data-batch="visible" data-value="0">下架</button>
+      <button class="btn btn--sm" type="button" data-batch="inReel" data-value="1">加入影院</button>
+      <button class="btn btn--sm" type="button" data-batch="inReel" data-value="0">移出影院</button>
+      <button class="btn btn--sm btn--ghost" type="button" id="clearSel">取消选择</button>
+    </div>
+
+    <div class="table-wrap">
+      <table class="grid">
+        <thead>
+          <tr>
+            <th class="c-check"><input type="checkbox" id="checkAll" aria-label="全选本页" /></th>
+            <th>作品</th>
+            <th>技术栈</th>
+            <th>素材</th>
+            <th class="c-num">全库名次</th>
+            <th class="c-mid">上架</th>
+            <th class="c-mid">演示影院</th>
+            <th>更新时间</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <footer class="pager" id="pager"></footer>
+  </main>
+
+  <div class="drawer" id="drawer" hidden>
+    <div class="drawer__backdrop" data-close></div>
+    <form class="drawer__panel" id="form" role="dialog" aria-modal="true" aria-labelledby="formTitle">
+      <header class="drawer__head">
+        <h2 id="formTitle">编辑作品</h2>
+        <button class="btn btn--ghost btn--sm" type="button" data-close>关闭 <kbd>Esc</kbd></button>
+      </header>
+      <div class="drawer__body">
+        <div class="fields">
+          <label>项目 ID<input name="projectId" readonly placeholder="保存后自动生成" /></label>
+          <label>名称<input name="name" required maxlength="200" /></label>
+          <label>项目目录<input name="folder" required maxlength="200" /></label>
+          <label>Bundle ID<input name="bundleId" maxlength="200" /></label>
+          <label>技术栈
+            <select name="tech">
+              <option value="">未指定</option>
+              <option value="Swift">Swift</option>
+              <option value="OC">Objective-C</option>
+              <option value="Flutter">Flutter</option>
+              <option value="RN">React Native</option>
+              <option value="Other">其他</option>
+            </select>
+          </label>
+          <label>分组<input name="group" maxlength="100" /></label>
+          <label>排序权重（越大越靠前）<input name="sortWeight" type="number" step="1" /></label>
+          <label class="wide">源码仓库<input name="repoUrl" /></label>
+          <label class="wide">本地目录<input name="localPath" /></label>
+          <label class="check"><input type="checkbox" name="visible" /> 上架（前台可见）</label>
+          <label class="check"><input type="checkbox" name="inReel" /> 加入演示影院（需有录屏）</label>
+        </div>
+
+        <h3>商店截图 <small class="muted" id="shotCount"></small></h3>
+        <div class="shots" id="shots"></div>
+        <div class="addrow">
+          <input id="shotAdd" placeholder="添加截图路径，如 resources/store-screenshots-web/xxx/01.webp" />
+          <button class="btn btn--sm" type="button" id="shotAddBtn">添加</button>
+          <label class="btn btn--sm" data-upload hidden>上传截图<input type="file" id="shotFile" accept=".png,.jpg,.jpeg,.webp,.avif" multiple hidden /></label>
+        </div>
+
+        <div class="fields">
+          <label class="wide">演示录屏路径<input name="video" placeholder="resources/demo-recordings-web/xxx.mp4" /></label>
+          <div class="wide" data-upload hidden>
+            <label class="btn btn--sm">上传录屏<input type="file" id="videoFile" accept=".mp4,.mov,.webm" hidden /></label>
+          </div>
+          <p class="wide muted" id="uploadStatus" hidden></p>
+          <label class="wide">商店列表图序号（逗号分隔，展示位会跳过这些截图）<input name="storeListShots" placeholder="如 3,6" /></label>
+        </div>
+
+        <h3>产品信息</h3>
+        <div class="fields">
+          <label class="wide">一句话介绍<input name="tagline" /></label>
+          <label>产品品类<input name="category" /></label>
+          <label>目标用户<input name="audience" /></label>
+          <label class="wide">产品概述<textarea name="summary" rows="4"></textarea></label>
+          <label>资料来源<input name="source" list="sources" /><datalist id="sources"><option value="doc">产品文档</option><option value="code">项目源码</option></datalist></label>
+          <div class="wide"><h4>核心功能</h4><div id="features"></div><button class="btn btn--sm" id="addFeature" type="button">添加功能</button></div>
+          <div class="wide"><h4>使用场景</h4><div id="scenarios"></div><button class="btn btn--sm" id="addScenario" type="button">添加场景</button></div>
+        </div>
+      </div>
+      <footer class="drawer__foot">
+        <button class="btn btn--danger" type="button" id="del">删除</button>
+        <p class="err grow" id="formErr"></p>
+        <button class="btn" type="button" data-close>取消</button>
+        <button class="btn btn--primary" type="submit">保存</button>
+      </footer>
+    </form>
+  </div>
+
+  <dialog id="moveDialog">
+    <form id="moveForm">
+      <h2>调整展示顺序</h2><p id="moveName"></p>
+      <label>移至全库第几名<input type="number" id="position" min="1" step="1" required></label>
+      <p class="muted" id="moveHelp"></p><p role="alert" class="err" id="moveError"></p>
+      <div class="dialog-actions"><button class="btn" type="button" id="cancelMove">取消</button><button class="btn btn--primary">保存顺序</button></div>
+    </form>
+  </dialog>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="shell.js" defer></script>
+  <script src="admin.js" defer></script>
+</body>
+</html>

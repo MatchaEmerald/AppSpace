@@ -119,13 +119,13 @@ docker run -d --name appspace-frontend -p 3000:3000 `
 |---|---|---|---|
 | 首屏统计、滚动字幕、页脚 | `GET /api/stats` | 打开页面 | 作品数、视频数、截图数、各技术栈数量、更新时间 |
 | 首屏大图墙 | `GET /api/home/wall` | 打开页面 | 每日挑选的 24 张截图路径（只有路径） |
-| 今日精选 | `GET /api/home/spotlight` | 滚动到该区块 | 5 个作品：名称、图标、分类、一句话介绍、概述、录屏、前 3 张截图（后台设为精选的优先） |
-| 演示影院 | `GET /api/home/reel` | 滚动到该区块附近 | 20 个作品的名称、图标、录屏、封面，以及录屏总数 |
+| 今日精选 | `GET /api/home/spotlight` | 滚动到该区块 | 5 个作品：名称、图标、分类、一句话介绍、概述、录屏、前 3 张截图（每日自动选取） |
+| 演示影院 | `GET /api/home/reel` | 滚动到该区块附近 | 后台选入影院且已上架的作品，按全库展示顺序返回，以及全部已上架录屏数 |
 | 作品墙、索引 | `GET /api/apps?media=&tech=&q=&sort=&page=&size=&shots=` | 滚动到该区块附近；作品墙每页 20 条、滚到底再取下一页 | 分页列表（卡片所需字段）、总数、各技术栈数量 |
 | 作品详情 | `GET /api/apps/:folder`（附带作品墙当前的筛选参数） | 打开详情 | 完整作品信息，以及在当前筛选下的序号、上一个、下一个（只含名称、图标、封面） |
 | 搜索面板 | `GET /api/search?q=` | 输入关键词 | 前 40 条匹配（名称、图标、截图数）和总数 |
 
-参数取值：`media` 为 `all` / `video` / `shots` / `any`（有视频或截图），`tech` 为 `Swift` / `OC` / `Flutter` / `RN` / `Other`，`sort` 为 `featured` / `name` / `shots` / `random`，`size` 最大 1000，`shots` 限制每条返回的展示截图张数（索引视图传 5，不传则返回全部）。首页三个区块按 UTC 日期每天轮换一次。等待接口时各区块显示骨架屏。
+参数取值：`media` 为 `all` / `video` / `shots` / `any`（有视频或截图），`tech` 为 `Swift` / `OC` / `Flutter` / `RN` / `Other`，`sort` 为 `featured` / `name` / `shots` / `random`，`size` 最大 1000，`shots` 限制每条返回的展示截图张数（索引视图传 5，不传则返回全部）。首屏图墙与今日精选按 UTC 日期轮换。影院片单在后台维护，清空后前台隐藏影院。等待接口时各区块显示骨架屏。
 
 - 后端端口或地址不同：修改 `docker-compose.yml` 中的 `API_UPSTREAM` 后执行 `docker-compose up -d`。
 - 后端未启动时页面显示“无法读取作品数据”，必须先部署后端。
@@ -150,3 +150,9 @@ docker run -d --name appspace-frontend -p 3000:3000 `
 - **图片或视频 404**：确认 `resources/` 已正确挂载，可执行 `docker exec appspace-frontend ls /usr/share/nginx/html/resources` 检查。
 - **后台改了数据前台不变**：执行 `curl -i http://localhost:3000/api/stats`，返回 502 说明 nginx 连不上后端，检查后端是否已启动、`API_UPSTREAM` 是否正确，以及云服务器安全组 / 防火墙是否拦截了容器访问宿主机 3001 端口。
 - **Windows 上挂载很慢或看不到文件**：在 Docker Desktop 的 Settings → Resources → File sharing 中允许访问项目所在磁盘。
+
+## 管理后台
+
+`/admin/` 是首页看板，`/admin/apps.html` 管理全库。调位时填写全库名次，前台默认列表与影院使用同一顺序。下架会隐藏作品，重新上架可恢复已选影院位置。后台字号保存在当前浏览器。
+
+启动新版后端时，SQLite 在事务内将旧产品 JSON 转入产品、核心功能和使用场景三张表，同时补齐 8 位项目 ID。升级前请备份数据库，先停止旧后端再启动新版。旧精选中有录屏的条目迁入影院，原来没有入选项时初始化最多 20 部已上架录屏。之后片单由后台维护。导出包含项目 ID、上下架、影院选择与权重，旧版种子 JSON 仍可导入。

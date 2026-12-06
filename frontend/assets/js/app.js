@@ -255,6 +255,7 @@
 
     return {
       id: raw.folder || name,
+      projectId: raw.projectId || "",
       name,
       bundleId: raw.bundleId || "",
       tech: TECH[raw.tech] ? raw.tech : "Other",
@@ -804,6 +805,7 @@
   function buildReel(list, total) {
     if (!list.length) {
       el.reel.hidden = true;
+      $$('a[href="#reel"]').forEach((link) => { link.hidden = true; });
       return;
     }
     list.forEach((a) => state.reelApps.set(a.id, a));
@@ -946,10 +948,6 @@
     if (state.view === v) return;
     state.view = v;
     $$("button", el.viewToggle).forEach((b) => b.classList.toggle("is-active", b.dataset.view === v));
-    if (v === "index" && state.sort === "featured") {
-      state.sort = "name";
-      el.sortSelect.value = "name";
-    }
     hidePreview();
     applyFilters(true);
   }
@@ -979,7 +977,17 @@
     let data;
     try {
       const page = state.view === "wall" ? { size: PAGE_SIZE } : { size: INDEX_SIZE, shots: PREVIEW_SHOTS };
-      data = await api("apps", { ...filterParams(), page: 1, ...page });
+      const params = filterParams();
+      data = await api("apps", { ...params, page: 1, ...page });
+      if (state.view === "index") {
+        let nextPage = 2;
+        while (seq === state.listSeq && data.items.length < data.total) {
+          const next = await api("apps", { ...params, ...page, page: nextPage++ });
+          data.total = next.total;
+          data.items.push(...next.items);
+          if (next.items.length < INDEX_SIZE) break;
+        }
+      }
     } catch {
       if (seq === state.listSeq) toast("作品列表加载失败，请稍后重试");
       return;
@@ -1000,7 +1008,7 @@
         ? finePointer
           ? "鼠标在卡片上左右滑动，可快速翻看这款应用的全部截图。"
           : "点按卡片进入作品详情，查看全部截图与演示录屏。"
-        : "按字母排列的完整索引。悬停任意一行即可预览截图。";
+        : "按当前排序浏览。悬停作品可预览截图。";
     el.empty.hidden = state.total > 0;
     el.wall.hidden = state.view !== "wall";
     el.index.hidden = state.view !== "index";
@@ -1470,6 +1478,7 @@
     const features = Array.isArray(pr.features) ? pr.features.filter((f) => f && f.title) : [];
     const scenarios = Array.isArray(pr.scenarios) ? pr.scenarios.filter(Boolean) : [];
     const facts = [
+      ["项目 ID", esc(app.projectId)],
       ["品类", pr.category ? esc(pr.category) : "—"],
       ["技术栈", esc(t.full)],
       ["Bundle ID", app.bundleId ? `<code>${esc(app.bundleId)}</code>` : "—"],
@@ -1809,7 +1818,7 @@
       { icon: "i-video", label: "只看含演示视频的作品", sub: "筛选作品墙", run: () => (setMediaFilter("video"), goCollection()) },
       { icon: "i-image", label: "只看含商店截图的作品", sub: "筛选作品墙", run: () => (setMediaFilter("shots"), goCollection()) },
       state.view === "wall"
-        ? { icon: "i-list", label: "切换到索引视图", sub: "按字母浏览全部作品", run: () => (setView("index"), goCollection()) }
+        ? { icon: "i-list", label: "切换到索引视图", sub: "按列表浏览全部作品", run: () => (setView("index"), goCollection()) }
         : { icon: "i-wall", label: "切换到画廊视图", sub: "瀑布流截图墙", run: () => (setView("wall"), goCollection()) },
       {
         icon: "i-shuffle",
@@ -1820,7 +1829,7 @@
             .then((d) => d.items[0] && (location.hash = appHref(normalize(d.items[0]))))
             .catch(() => toast("暂时无法获取作品，请稍后重试")),
       },
-      { icon: "i-play", label: "前往演示影院", sub: "悬停预览录屏", run: () => el.reel.scrollIntoView({ behavior: "smooth" }) },
+      ...(!el.reel.hidden ? [{ icon: "i-play", label: "前往演示影院", sub: "悬停预览录屏", run: () => el.reel.scrollIntoView({ behavior: "smooth" }) }] : []),
       { icon: dark ? "i-sun" : "i-moon", label: dark ? "切换到浅色主题" : "切换到深色主题", sub: "外观", run: toggleTheme },
     ];
   }
@@ -2233,7 +2242,8 @@
         .then((d) => buildSpotlight(d.items.map(normalize)))
         .catch(() => buildSpotlight([]))
     );
-    whenNear(el.reel, "0px 0px 40% 0px", () =>
+    if (stats.reelCount === 0) buildReel([], 0);
+    else whenNear(el.reel, "0px 0px 40% 0px", () =>
       api("home/reel")
         .then((d) => buildReel(d.items.map(normalize), d.total))
         .catch(() => buildReel([], 0))

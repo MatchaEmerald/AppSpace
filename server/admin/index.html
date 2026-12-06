@@ -1,153 +1,25 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="dark">
+<html lang="zh-CN">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="robots" content="noindex, nofollow" />
-  <title>Appspace 后台</title>
-  <link rel="icon" href="logo.svg" type="image/svg+xml" />
-  <link rel="stylesheet" href="admin.css" />
-  <script>
-    document.documentElement.setAttribute("data-theme", localStorage.getItem("appspace-theme") === "light" ? "light" : "dark");
-  </script>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>首页看板 · Appspace</title>
+  <link rel="icon" href="logo.svg">
+  <link rel="stylesheet" href="admin.css">
 </head>
-<body>
-  <section class="login" id="login" hidden>
-    <form class="login__card" id="loginForm">
-      <img src="logo.svg" width="40" height="40" alt="" />
-      <h1>Appspace 后台</h1>
-      <input type="password" name="password" placeholder="管理员密码" autocomplete="current-password" required />
-      <button class="btn btn--primary" type="submit">登录</button>
-      <p class="err" id="loginErr"></p>
-    </form>
-  </section>
-
-  <div class="app" id="app" hidden>
-    <header class="top">
-      <div class="top__brand">
-        <img src="logo.svg" width="24" height="24" alt="" /><span>Appspace 后台</span>
-      </div>
-      <span class="muted" id="stats"></span>
-      <div class="top__actions">
-        <a class="btn" href="/api/admin/export" download>导出 JSON</a>
-        <button class="btn" id="logout" type="button">退出</button>
-      </div>
-    </header>
-
-    <div class="toolbar">
-      <input id="q" type="search" placeholder="搜索名称、folder、Bundle ID、简介" autocomplete="off" />
-      <select id="fTech">
-        <option value="">全部技术栈</option>
-        <option value="Swift">Swift</option>
-        <option value="OC">Objective-C</option>
-        <option value="Flutter">Flutter</option>
-        <option value="RN">React Native</option>
-        <option value="Other">其他</option>
-      </select>
-      <select id="fMedia">
-        <option value="">全部素材</option>
-        <option value="video">有视频</option>
-        <option value="shots">有截图</option>
-        <option value="none">无截图</option>
-      </select>
-      <select id="fStatus">
-        <option value="">全部状态</option>
-        <option value="on">已上架</option>
-        <option value="off">已下架</option>
-        <option value="featured">精选</option>
-      </select>
-      <span class="grow"></span>
-      <button class="btn btn--primary" id="create" type="button">新建作品</button>
-    </div>
-
-    <div class="batch" id="batch" hidden>
-      <span id="batchCount"></span>
-      <button class="btn btn--sm" type="button" data-batch="visible" data-value="1">上架</button>
-      <button class="btn btn--sm" type="button" data-batch="visible" data-value="0">下架</button>
-      <button class="btn btn--sm" type="button" data-batch="featured" data-value="1">设为精选</button>
-      <button class="btn btn--sm" type="button" data-batch="featured" data-value="0">取消精选</button>
-      <button class="btn btn--sm btn--ghost" type="button" id="clearSel">取消选择</button>
-    </div>
-
-    <div class="table-wrap">
-      <table class="grid">
-        <thead>
-          <tr>
-            <th class="c-check"><input type="checkbox" id="checkAll" aria-label="全选本页" /></th>
-            <th>作品</th>
-            <th>技术栈</th>
-            <th>素材</th>
-            <th class="c-num">排序</th>
-            <th class="c-mid">上架</th>
-            <th class="c-mid">精选</th>
-            <th>更新时间</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody id="rows"></tbody>
-      </table>
-    </div>
-    <footer class="pager" id="pager"></footer>
-  </div>
-
-  <div class="drawer" id="drawer" hidden>
-    <div class="drawer__backdrop" data-close></div>
-    <form class="drawer__panel" id="form" novalidate>
-      <header class="drawer__head">
-        <h2 id="formTitle">编辑作品</h2>
-        <button class="btn btn--ghost btn--sm" type="button" data-close>关闭 <kbd>Esc</kbd></button>
-      </header>
-      <div class="drawer__body">
-        <div class="fields">
-          <label>名称<input name="name" required maxlength="200" /></label>
-          <label>Folder（唯一标识）<input name="folder" required maxlength="200" /></label>
-          <label>Bundle ID<input name="bundleId" maxlength="200" /></label>
-          <label>技术栈
-            <select name="tech">
-              <option value="">未指定</option>
-              <option value="Swift">Swift</option>
-              <option value="OC">Objective-C</option>
-              <option value="Flutter">Flutter</option>
-              <option value="RN">React Native</option>
-              <option value="Other">其他</option>
-            </select>
-          </label>
-          <label>分组<input name="group" maxlength="100" /></label>
-          <label>排序权重（越大越靠前）<input name="sortWeight" type="number" step="1" /></label>
-          <label class="wide">源码仓库<input name="repoUrl" /></label>
-          <label class="wide">本地目录<input name="localPath" /></label>
-          <label class="check"><input type="checkbox" name="visible" /> 上架（前台可见）</label>
-          <label class="check"><input type="checkbox" name="featured" /> 精选（需有录屏和至少 3 张截图）</label>
-        </div>
-
-        <h3>商店截图 <small class="muted" id="shotCount"></small></h3>
-        <div class="shots" id="shots"></div>
-        <div class="addrow">
-          <input id="shotAdd" placeholder="添加截图路径，如 resources/store-screenshots-web/xxx/01.webp" />
-          <button class="btn btn--sm" type="button" id="shotAddBtn">添加</button>
-          <label class="btn btn--sm" data-upload hidden>上传截图<input type="file" id="shotFile" accept=".png,.jpg,.jpeg,.webp,.avif" multiple hidden /></label>
-        </div>
-
-        <div class="fields">
-          <label class="wide">演示录屏路径<input name="video" placeholder="resources/demo-recordings-web/xxx.mp4" /></label>
-          <div class="wide" data-upload hidden>
-            <label class="btn btn--sm">上传录屏<input type="file" id="videoFile" accept=".mp4,.mov,.webm" hidden /></label>
-          </div>
-          <p class="wide muted" id="uploadStatus" hidden></p>
-          <label class="wide">商店列表图序号（逗号分隔，展示位会跳过这些截图）<input name="storeListShots" placeholder="如 3,6" /></label>
-          <label class="wide">产品信息（JSON，可留空）<textarea name="product" rows="14" spellcheck="false"></textarea></label>
-        </div>
-      </div>
-      <footer class="drawer__foot">
-        <button class="btn btn--danger" type="button" id="del">删除</button>
-        <p class="err grow" id="formErr"></p>
-        <button class="btn" type="button" data-close>取消</button>
-        <button class="btn btn--primary" type="submit">保存</button>
-      </footer>
-    </form>
-  </div>
-
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
-  <script src="admin.js" defer></script>
+<body data-page="dashboard">
+  <main class="app" id="app" hidden>
+    <header class="page-head"><div><h1>首页看板</h1><p id="overviewNote"></p></div><button type="button" class="btn" id="refresh">刷新看板</button></header>
+    <div id="dashboard" aria-live="polite"></div>
+  </main>
+  <dialog id="screening" aria-labelledby="filmTitle">
+    <header class="panel-head"><h2 id="filmTitle"></h2><form method="dialog"><button class="btn">关闭</button></form></header>
+    <video controls playsinline preload="metadata"></video>
+    <p id="playbackError" class="err" role="status" hidden>录屏暂时无法加载。</p>
+    <a class="action-link" id="manageFilm" href="apps.html">管理此作品 ↗</a>
+  </dialog>
+  <script src="shell.js" defer></script>
+  <script src="dashboard.js" defer></script>
 </body>
 </html>

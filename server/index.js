@@ -116,6 +116,13 @@ async function handleApi(req, res, pathname, params) {
 
   if (sub === "/me" && m === "GET") return send(res, 200, { ok: true, upload: oss.enabled });
 
+  if (sub === "/dashboard" && m === "GET") return send(res, 200, catalog.dashboard());
+  if (sub === "/apps/move" && m === "POST") {
+    const { id, position } = await readBody(req);
+    db.moveApp(id, position);
+    return send(res, 200, { ok: true });
+  }
+
   if (sub === "/uploads" && m === "POST") return send(res, 200, oss.signUpload(await readBody(req)));
 
   if (sub === "/export" && m === "GET") {

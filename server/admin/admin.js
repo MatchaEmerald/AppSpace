@@ -15,7 +15,7 @@
     product: null,
     storeListShots: [],
     visible: true,
-    featured: false,
+    inReel: false,
     sortWeight: 0,
     shots: [],
     video: null,
@@ -23,10 +23,7 @@
 
   const $ = (s, r = document) => r.querySelector(s);
   const byId = (id) => document.getElementById(id);
-  const esc = (s) =>
-    String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-  // 素材路径相对于站点根
-  const asset = (p) => (/^https?:\/\//i.test(p) ? p : "/" + String(p).replace(/^\/+/, ""));
+  const { esc, api, imagePath } = window.Admin;
   const pad2 = (n) => String(n).padStart(2, "0");
   const fmtTime = (iso) => {
     const d = new Date(iso);
@@ -34,12 +31,7 @@
   };
 
   const el = {
-    login: byId("login"),
-    loginForm: byId("loginForm"),
-    loginErr: byId("loginErr"),
-    app: byId("app"),
     stats: byId("stats"),
-    logout: byId("logout"),
     q: byId("q"),
     fTech: byId("fTech"),
     fMedia: byId("fMedia"),
@@ -77,35 +69,11 @@
     toastTimer = setTimeout(() => el.toast.classList.remove("is-shown"), 2200);
   }
 
-  async function api(method, path, body) {
-    const res = await fetch("/api" + path, {
-      method,
-      headers: body ? { "Content-Type": "application/json" } : {},
-      body: body ? JSON.stringify(body) : undefined,
-      credentials: "same-origin",
-    });
-    const data = await res.json().catch(() => null);
-    if (!res.ok) {
-      if (res.status === 401 && path.startsWith("/admin/")) show("login");
-      throw new Error((data && data.error) || `请求失败（${res.status}）`);
-    }
-    return data;
-  }
-
-  function show(view) {
-    el.login.hidden = view !== "login";
-    el.app.hidden = view !== "app";
-    if (view === "login") {
-      closeDrawer();
-      el.loginForm.password.focus();
-    }
-  }
-
   /* ---------- 列表 ---------- */
 
   async function load() {
     const { items } = await api("GET", "/admin/apps");
-    state.apps = items;
+    state.apps = items.map((a, i) => ({ ...a, rank: i + 1 }));
     const ids = new Set(items.map((a) => a.id));
     for (const id of state.selected) if (!ids.has(id)) state.selected.delete(id);
     applyFilters(false);
@@ -117,16 +85,17 @@
     const media = el.fMedia.value;
     const status = el.fStatus.value;
     state.list = state.apps.filter((a) => {
-      if (q && !`${a.name} ${a.folder} ${a.bundleId} ${a.tagline}`.toLowerCase().includes(q)) return false;
+      if (q && !`${a.projectId} ${a.name} ${a.folder} ${a.bundleId} ${a.tagline}`.toLowerCase().includes(q)) return false;
       if (tech && (TECH[a.tech] ? a.tech : "Other") !== tech) return false;
       if (media === "video" && !a.hasVideo) return false;
       if (media === "shots" && !a.shots) return false;
       if (media === "none" && a.shots) return false;
       if (status === "on" && !a.visible) return false;
       if (status === "off" && a.visible) return false;
-      if (status === "featured" && !a.featured) return false;
+      if (status === "inReel" && !a.inReel) return false;
       return true;
     });
+    byId("clearFilters").hidden = !(q || tech || media || status);
     if (resetPage) state.page = 0;
     state.page = Math.min(state.page, Math.max(0, Math.ceil(state.list.length / PAGE_SIZE) - 1));
     render();
@@ -141,12 +110,12 @@
     const tech = TECH[a.tech] ? a.tech : "Other";
     return `<tr data-id="${a.id}" class="${a.visible ? "" : "is-off"}">
       <td><input type="checkbox" data-check ${state.selected.has(a.id) ? "checked" : ""} aria-label="选择" /></td>
-      <td><button type="button" class="name" data-edit><b>${esc(a.name)}</b><span>${esc(a.folder)}${a.tagline ? ` · ${esc(a.tagline)}` : ""}</span></button></td>
+      <td><button type="button" class="name" data-edit><b>${esc(a.name)}</b><span><code>${esc(a.projectId)}</code>${a.tagline ? ` · ${esc(a.tagline)}` : ""}</span></button></td>
       <td><span class="tag tag--${tech}">${TECH[tech]}</span></td>
       <td class="muted">${a.shots} 图${a.hasVideo ? " · 视频" : ""}</td>
-      <td class="c-num">${a.sortWeight || ""}</td>
-      <td class="c-mid"><label class="switch" title="上架 / 下架"><input type="checkbox" data-flag="visible" ${a.visible ? "checked" : ""} /><span></span></label></td>
-      <td class="c-mid"><button type="button" class="star ${a.featured ? "is-on" : ""}" data-flag="featured" title="精选">★</button></td>
+      <td class="c-num"><button class="rank-btn" data-move title="调整全库名次" aria-label="调整 ${esc(a.name)} 的全库名次">#${a.rank} ↕</button></td>
+      <td class="c-mid"><label class="switch" title="上架 / 下架"><input type="checkbox" data-flag="visible" aria-label="${esc(a.name)} 上架" ${a.visible ? "checked" : ""} /><span></span></label></td>
+      <td class="c-mid"><button type="button" class="reel-btn ${a.inReel ? "is-on" : ""}" data-flag="inReel" aria-pressed="${a.inReel}" ${a.hasVideo ? "" : "disabled"} title="${a.hasVideo ? "切换影院片单" : "添加录屏后可加入影院"}">${a.inReel ? "已入选" : a.hasVideo ? "＋ 加入" : "无录屏"}</button></td>
       <td class="muted">${fmtTime(a.updatedAt)}</td>
       <td><button type="button" class="btn btn--sm" data-edit>编辑</button></td>
     </tr>`;
@@ -154,8 +123,8 @@
 
   function render() {
     const on = state.apps.filter((a) => a.visible).length;
-    const featured = state.apps.filter((a) => a.featured).length;
-    el.stats.textContent = `共 ${state.apps.length} 款 · 上架 ${on} · 精选 ${featured}`;
+    const inReel = state.apps.filter((a) => a.inReel).length;
+    el.stats.textContent = `共 ${state.apps.length} 款 · 已上架 ${on} · 影院已选 ${inReel}`;
 
     const rows = pageRows();
     el.rows.innerHTML = rows.length ? rows.map(rowHTML).join("") : `<tr><td colspan="9" class="empty">没有匹配的作品</td></tr>`;
@@ -166,18 +135,20 @@
       <button class="btn btn--sm" type="button" data-page="-1" ${state.page === 0 ? "disabled" : ""}>上一页</button>
       <button class="btn btn--sm" type="button" data-page="1" ${state.page >= pages - 1 ? "disabled" : ""}>下一页</button>`;
 
+    el.batch.querySelector('[data-batch="inReel"][data-value="1"]').disabled =
+      !state.apps.some((a) => state.selected.has(a.id) && a.hasVideo && !a.inReel);
     el.batch.hidden = state.selected.size === 0;
     el.batchCount.textContent = `已选 ${state.selected.size} 项`;
   }
 
   async function setFlags(ids, flags) {
     try {
-      await api("POST", "/admin/apps/batch", { ids, ...flags });
-      const set = new Set(ids);
-      const now = new Date().toISOString();
-      state.apps.forEach((a) => set.has(a.id) && Object.assign(a, flags, { updatedAt: now }));
-      applyFilters(false);
-      toast(`已更新 ${ids.length} 项`);
+      const eligible = flags.inReel ? new Set(state.apps.filter((a) => a.hasVideo).map((a) => a.id)) : null;
+      const targets = eligible ? ids.filter((id) => eligible.has(id)) : ids;
+      if (!targets.length) return toast("请选择有录屏的作品");
+      const result = await api("POST", "/admin/apps/batch", { ids: targets, ...flags });
+      await load();
+      toast(`已更新 ${result.changed} 项` + (targets.length < ids.length ? `，跳过 ${ids.length - targets.length} 项无录屏作品` : ""));
     } catch (err) {
       toast(err.message, true);
       render();
@@ -192,7 +163,7 @@
     el.shots.innerHTML = state.shots
       .map(
         (p, i) => `<figure class="shot" title="${esc(p)}">
-          <img src="${esc(encodeURI(asset(p)))}" alt="" loading="lazy" />
+          <img src="${esc(imagePath(p))}" alt="" loading="lazy" />
           <div class="shot__bar">
             <span class="muted">${esc(p.split("/").pop())}</span>
             <button type="button" data-shot-del data-i="${i}" aria-label="删除">✕</button>
@@ -213,12 +184,19 @@
     state.shots = app.shots.slice();
     const f = el.form.elements;
     for (const k of ["name", "folder", "bundleId", "tech", "group", "repoUrl", "localPath"]) f[k].value = app[k] || "";
+    f.projectId.value = app.projectId || "";
     f.sortWeight.value = app.sortWeight || 0;
     f.visible.checked = app.visible;
-    f.featured.checked = app.featured;
+    f.inReel.checked = app.inReel;
     f.video.value = app.video || "";
     f.storeListShots.value = (app.storeListShots || []).join(",");
-    f.product.value = app.product ? JSON.stringify(app.product, null, 2) : "";
+    const p = app.product || {};
+    for (const key of ["tagline", "category", "summary", "audience", "source"]) f[key].value = p[key] || "";
+    byId("features").replaceChildren();
+    byId("scenarios").replaceChildren();
+    (p.features || []).forEach((feature) => addEntry("features", feature));
+    (p.scenarios || []).forEach((scenario) => addEntry("scenarios", scenario));
+    syncCinema();
     el.formTitle.textContent = id ? `编辑 · ${app.name}` : "新建作品";
     el.del.hidden = !id;
     el.formErr.textContent = "";
@@ -236,16 +214,55 @@
     state.editing = null;
   }
 
+  function syncCinema() {
+    const f = el.form.elements;
+    f.inReel.disabled = !f.video.value.trim();
+    if (f.inReel.disabled) f.inReel.checked = false;
+  }
+  el.form.elements.video.addEventListener("input", syncCinema);
+  function addEntry(group, value) {
+    const row = document.createElement("div");
+    row.className = "entry";
+    const fields = group === "features"
+      ? [["功能名称", value?.title], ["功能描述", value?.desc]]
+      : [["使用场景", value]];
+    for (const [label, text] of fields) {
+      const field = document.createElement("label");
+      field.textContent = label;
+      const input = document.createElement(label === "功能描述" ? "textarea" : "input");
+      input.value = text || "";
+      field.append(input);
+      row.append(field);
+    }
+    const remove = document.createElement("button");
+    remove.className = "btn btn--sm";
+    remove.type = "button";
+    remove.textContent = "移除";
+    remove.onclick = () => row.remove();
+    row.append(remove);
+    byId(group).append(row);
+    return row;
+  }
+  byId("addFeature").onclick = () => addEntry("features").querySelector("input").focus();
+  byId("addScenario").onclick = () => addEntry("scenarios").querySelector("input").focus();
+
   function collect() {
     const f = el.form.elements;
-    let product = null;
-    if (f.product.value.trim()) {
-      try {
-        product = JSON.parse(f.product.value);
-      } catch {
-        throw new Error("产品信息不是合法的 JSON");
-      }
+    const product = {};
+    for (const key of ["tagline", "category", "summary", "audience", "source"]) {
+      const value = f[key].value.trim();
+      if (value) product[key] = value;
     }
+    const features = [];
+    for (const row of byId("features").children) {
+      const title = row.querySelector("input").value.trim();
+      const desc = row.querySelector("textarea").value.trim();
+      if (desc && !title) throw new Error("请为已填写描述的功能补充名称");
+      if (title) features.push({ title, desc });
+    }
+    if (features.length) product.features = features;
+    const scenarios = Array.from(byId("scenarios").querySelectorAll("input"), (input) => input.value.trim()).filter(Boolean);
+    if (scenarios.length) product.scenarios = scenarios;
     const listShots = f.storeListShots.value
       .split(/[,，\s]+/)
       .filter(Boolean)
@@ -262,10 +279,10 @@
       localPath: f.localPath.value,
       sortWeight: Number(f.sortWeight.value || 0),
       visible: f.visible.checked,
-      featured: f.featured.checked,
+      inReel: f.inReel.checked,
       video: f.video.value || null,
       storeListShots: listShots,
-      product,
+      product: Object.keys(product).length ? product : null,
       shots: state.shots,
     };
   }
@@ -341,7 +358,10 @@
         await postToOss(sig, file, (p) => (el.uploadStatus.textContent = `正在上传 ${file.name}（${done + 1}/${files.length}）${p}%`));
         if (state.editing !== target) return;
         if (type === "shot") state.shots.push(sig.url);
-        else el.form.elements.video.value = sig.url;
+        else {
+          el.form.elements.video.value = sig.url;
+          syncCinema();
+        }
         done++;
         renderShots();
       }
@@ -357,33 +377,45 @@
 
   /* ---------- 事件 ---------- */
 
-  async function enter() {
-    const me = await api("GET", "/admin/me");
-    state.upload = !!me.upload;
-    document.querySelectorAll("[data-upload]").forEach((n) => (n.hidden = !state.upload));
-    await load();
-    show("app");
+  const moveDialog = byId("moveDialog");
+  const position = byId("position");
+  let movingId;
+  function openMove(id) {
+    const a = state.apps.find((item) => item.id === id);
+    movingId = id;
+    byId("moveName").textContent = a.name + " · " + a.projectId;
+    byId("moveHelp").textContent = `当前第 ${a.rank} 名，可移至 1–${state.apps.length} 名，其他作品顺次调整。`;
+    byId("moveError").textContent = "";
+    position.max = state.apps.length;
+    position.value = a.rank;
+    moveDialog.showModal();
+    position.focus();
+    position.select();
   }
-
-  el.loginForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    el.loginErr.textContent = "";
+  byId("cancelMove").onclick = () => moveDialog.close();
+  byId("moveForm").onsubmit = async (event) => {
+    event.preventDefault();
+    const button = event.submitter;
+    button.disabled = true;
     try {
-      await api("POST", "/login", { password: el.loginForm.password.value });
-      el.loginForm.reset();
-      await enter();
+      await api("POST", "/admin/apps/move", { id: movingId, position: position.valueAsNumber });
+      await load();
+      const i = state.list.findIndex((a) => a.id === movingId);
+      if (i >= 0) state.page = Math.floor(i / PAGE_SIZE);
+      render();
+      moveDialog.close();
+      el.rows.querySelector(`tr[data-id="${movingId}"] [data-move]`)?.focus();
+      toast("展示顺序已保存");
     } catch (err) {
-      el.loginErr.textContent = err.message;
+      byId("moveError").textContent = err.message;
+    } finally {
+      button.disabled = false;
     }
-  });
-
-  el.logout.addEventListener("click", async () => {
-    await api("POST", "/logout").catch(() => {});
-    state.apps = [];
-    state.selected.clear();
-    show("login");
-  });
-
+  };
+  byId("clearFilters").onclick = () => {
+    for (const field of [el.q, el.fTech, el.fMedia, el.fStatus]) field.value = "";
+    applyFilters();
+  };
   el.q.addEventListener("input", () => applyFilters());
   [el.fTech, el.fMedia, el.fStatus].forEach((s) => s.addEventListener("change", () => applyFilters()));
   el.create.addEventListener("click", () => openDrawer(null));
@@ -413,11 +445,12 @@
     const tr = e.target.closest("tr[data-id]");
     if (!tr) return;
     const id = Number(tr.dataset.id);
+    if (e.target.closest("[data-move]")) return openMove(id);
     if (e.target.closest("[data-edit]")) return openDrawer(id);
-    const star = e.target.closest('button[data-flag="featured"]');
-    if (star) {
+    const reelButton = e.target.closest('button[data-flag="inReel"]');
+    if (reelButton) {
       const a = state.apps.find((x) => x.id === id);
-      setFlags([id], { featured: !a.featured });
+      setFlags([id], { inReel: !a.inReel });
     }
   });
   el.rows.addEventListener("change", (e) => {
@@ -473,5 +506,12 @@
 
   /* ---------- 启动 ---------- */
 
-  enter().catch(() => show("login"));
+  const params = new URLSearchParams(location.search);
+  el.q.value = params.get("q") || "";
+  el.fMedia.value = params.get("media") || "";
+  window.Admin.start(async (me) => {
+    state.upload = !!me.upload;
+    document.querySelectorAll("[data-upload]").forEach((n) => (n.hidden = !state.upload));
+    await load();
+  });
 })();

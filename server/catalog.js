@@ -10,7 +10,6 @@ const MEDIA = ["all", "video", "shots", "any"];
 const SORTS = ["featured", "name", "shots", "random"];
 const WALL_COUNT = 24;
 const SPOT_COUNT = 5;
-const REEL_COUNT = 20;
 const SEARCH_LIMIT = 40;
 const MAX_PAGE_SIZE = 1000;
 
@@ -72,9 +71,9 @@ function prepare(raw, order) {
     video,
     media: sorted.length + (video ? 1 : 0),
     cleanFirst: !!sorted.length && !storeList.has(sorted[0].no),
-    featured: !!raw.featured,
+    inReel: !!raw.inReel,
     score: (raw.sortWeight || 0) * 4 + (video ? 2 : 0) + (sorted.length ? 1 : 0),
-    haystack: `${name} ${raw.folder || ""} ${raw.bundleId || ""} ${product ? `${product.tagline || ""} ${product.category || ""}` : ""}`.toLowerCase(),
+    haystack: `${raw.projectId} ${name} ${raw.folder || ""} ${raw.bundleId || ""} ${product ? `${product.tagline || ""} ${product.category || ""}` : ""}`.toLowerCase(),
   };
 }
 
@@ -91,7 +90,7 @@ function catalog() {
 /* ---------- 输出结构：每个区块只返回自己用到的字段，截图均已按序号排好 ---------- */
 
 function ident(a) {
-  const out = { folder: a.id, name: a.name, tech: a.tech };
+  const out = { projectId: a.raw.projectId, folder: a.id, name: a.name, tech: a.tech };
   const icon = icons.get(a.id);
   if (icon) out.icon = icon;
   return out;
@@ -148,6 +147,7 @@ function stats() {
     generatedAt: c.generatedAt,
     apps: c.apps.length,
     videos,
+    reelCount: c.apps.filter((a) => a.inReel && a.video).length,
     shots,
     techs: Object.fromEntries(TECHS.filter((t) => techs[t]).map((t) => [t, techs[t]])),
   };
@@ -164,19 +164,11 @@ function daily() {
   const rank = (a) => (a.video ? 2 : 0) + (a.shotCount >= 5 ? 1 : 0);
   const wall = [3, 2, 1, 0].flatMap((r) => shuffle(firsts.filter((a) => rank(a) === r), wallRand)).slice(0, WALL_COUNT);
 
-  // 今日精选：后台设为精选的排在前面，其余从有图标的作品里随机
   const candidates = c.apps.filter((a) => a.video && a.showcase.length >= 3);
   const withIcon = candidates.filter((a) => icons.get(a.id));
-  const pinned = candidates.filter((a) => a.featured);
-  const pool = (withIcon.length >= SPOT_COUNT ? withIcon : candidates).filter((a) => !a.featured);
-  const spotlight = [...pinned, ...shuffle(pool, rng(seed))].slice(0, SPOT_COUNT);
-
+  const spotlight = shuffle(withIcon.length >= SPOT_COUNT ? withIcon : candidates, rng(seed)).slice(0, SPOT_COUNT);
   const videos = c.apps.filter((a) => a.video);
-  const picked = new Set(spotlight);
-  const reel = shuffle(
-    videos.filter((a) => !picked.has(a)),
-    rng(seed ^ 0x9e3779b9)
-  ).slice(0, REEL_COUNT);
+  const reel = videos.filter((a) => a.inReel);
 
   c.daily = { seed, wall, spotlight, reel, videoCount: videos.length };
   return c.daily;
@@ -218,14 +210,14 @@ function filtered(c, f) {
   let list = f.tech === "all" ? base : base.filter((a) => a.tech === f.tech);
   const byOrder = (a, b) => a.order - b.order;
   const sorters = {
-    featured: (a, b) => b.score - a.score || byOrder(a, b),
+    featured: byOrder,
     name: (a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }) || byOrder(a, b),
     shots: (a, b) => b.media - a.media || byOrder(a, b),
   };
   if (f.sort === "random") list = shuffle(list, Math.random);
   else {
     list = list.slice().sort(sorters[f.sort]);
-    if (f.q) {
+    if (f.q && f.sort !== "featured") {
       const rank = nameRank(f.q);
       list.sort((a, b) => rank(a) - rank(b));
     }
@@ -276,4 +268,16 @@ function search(params) {
   return { total: hits.length, items: hits.slice(0, limit).map(hit) };
 }
 
-module.exports = { stats, wall, spotlight, reel, list, detail, search };
+function dashboard() {
+  const d = daily();
+  return {
+    stats: stats(),
+    total: db.countApps(),
+    wall: d.wall.map((a) => ({ ...ident(a), cover: a.shots[0] })),
+    spotlight: spotlight().items,
+    reel: reel().items,
+    collection: catalog().apps.slice(0, 5).map(mini),
+  };
+}
+
+module.exports = { dashboard, stats, wall, spotlight, reel, list, detail, search };

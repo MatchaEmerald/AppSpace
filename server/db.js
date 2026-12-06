@@ -1,5 +1,7 @@
 const fs = require("fs");
 const path = require("path");
+const { createHash } = require("crypto");
+const products = require("./products");
 
 // node:sqlite 在 Node 24 仍标记为实验特性，加载时会打印一条警告
 const emitWarning = process.emitWarning;
@@ -21,6 +23,7 @@ fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
 const db = new DatabaseSync(DB_FILE);
 
 db.exec(`
+  PRAGMA busy_timeout = 5000;
   PRAGMA journal_mode = WAL;
   PRAGMA foreign_keys = ON;
 
@@ -34,10 +37,10 @@ db.exec(`
     repo_url         TEXT    NOT NULL DEFAULT '',
     csv_url          TEXT    NOT NULL DEFAULT '',
     local_path       TEXT    NOT NULL DEFAULT '',
-    product          TEXT,
+    project_id       TEXT    NOT NULL,
     store_list_shots TEXT,
     visible          INTEGER NOT NULL DEFAULT 1,
-    featured         INTEGER NOT NULL DEFAULT 0,
+    in_reel          INTEGER NOT NULL DEFAULT 0,
     sort_weight      INTEGER NOT NULL DEFAULT 0,
     created_at       TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
     updated_at       TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
@@ -65,8 +68,8 @@ class InputError extends Error {
   }
 }
 
-function tx(fn) {
-  db.exec("BEGIN");
+function tx(fn, write = true) {
+  db.exec(write ? "BEGIN IMMEDIATE" : "BEGIN");
   try {
     const out = fn();
     db.exec("COMMIT");
@@ -86,6 +89,56 @@ const parseJSON = (s, fallback) => {
   }
 };
 
+// 保留旧版推荐列表同权重时的视频、截图优先规则。列表与全局移位使用同一顺序。
+const GLOBAL_ORDER = `sort_weight DESC,
+  EXISTS (SELECT 1 FROM media m WHERE m.app_id = a.id AND m.type = 'video') DESC,
+  EXISTS (SELECT 1 FROM media m WHERE m.app_id = a.id AND m.type = 'shot') DESC, a.id`;
+
+function allocateCode(folder) {
+  const exists = db.prepare("SELECT 1 FROM apps WHERE project_id = ?");
+  for (let attempt = 0; ; attempt++) {
+    const code = createHash("sha256").update(folder + ":" + attempt).digest("hex").slice(0, 8).toUpperCase();
+    if (!exists.get(code)) return code;
+  }
+}
+
+function initializeReel() {
+  db.exec(`UPDATE apps SET in_reel = 1 WHERE id IN (
+    SELECT a.id FROM apps a WHERE visible = 1 AND EXISTS (
+      SELECT 1 FROM media WHERE app_id = a.id AND type = 'video'
+    ) ORDER BY ${GLOBAL_ORDER} LIMIT 20)`);
+}
+
+tx(() => {
+  products.createTables(db);
+  const columns = db.prepare("PRAGMA table_info(apps)").all().map((c) => c.name);
+  if (columns.includes("product")) {
+    for (const row of db.prepare("SELECT id, folder, product FROM apps WHERE product IS NOT NULL").all()) {
+      try {
+        const p = JSON.parse(row.product);
+        products.validate(p, Error);
+        products.write(db, row.id, p);
+      } catch (err) {
+        throw new Error(`作品 ${row.folder} 迁移失败：${err.message}`, { cause: err });
+      }
+    }
+    db.exec("ALTER TABLE apps DROP COLUMN product");
+  }
+  if (!columns.includes("project_id")) {
+    db.exec("ALTER TABLE apps ADD COLUMN project_id TEXT NOT NULL DEFAULT ''");
+    const assign = db.prepare("UPDATE apps SET project_id = ? WHERE id = ?");
+    for (const row of db.prepare("SELECT id, folder FROM apps ORDER BY id").all()) {
+      assign.run(allocateCode(row.folder), row.id);
+    }
+  }
+  db.exec("CREATE UNIQUE INDEX IF NOT EXISTS apps_project_id ON apps(project_id)");
+  if (columns.includes("featured")) {
+    db.exec("ALTER TABLE apps RENAME COLUMN featured TO in_reel");
+    db.exec("UPDATE apps SET in_reel = 0 WHERE NOT EXISTS (SELECT 1 FROM media WHERE app_id = apps.id AND type = 'video')");
+    if (!db.prepare("SELECT 1 FROM apps WHERE in_reel = 1 LIMIT 1").get()) initializeReel();
+  }
+});
+
 function mediaByApp(appId) {
   const sql = "SELECT app_id, type, path FROM media" + (appId ? " WHERE app_id = ?" : "") + " ORDER BY app_id, type, position";
   const rows = appId ? db.prepare(sql).all(appId) : db.prepare(sql).all();
@@ -102,9 +155,10 @@ function mediaByApp(appId) {
 const EMPTY_MEDIA = { shots: [], video: null };
 
 // 与 cloned-ios-apps.json 中单条记录的结构一致；internal 为 true 时带上仓库、本地路径等内部字段
-function toItem(row, media, internal) {
+function toItem(row, media, product, internal) {
   const { shots, video } = media || EMPTY_MEDIA;
   const item = {
+    projectId: row.project_id,
     name: row.name,
     folder: row.folder,
     bundleId: row.bundle_id,
@@ -116,14 +170,13 @@ function toItem(row, media, internal) {
     storeScreenshots: shots,
     demoRecording: video,
     demoPoster: video && shots.length ? shots[0] : null,
-    product: parseJSON(row.product, null),
+    product: product || null,
   });
   const listShots = parseJSON(row.store_list_shots, null);
   if (listShots) item.storeListShots = listShots;
-  if (!internal) {
-    if (row.featured) item.featured = true;
-    if (row.sort_weight) item.sortWeight = row.sort_weight;
-  }
+  item.inReel = !!row.in_reel;
+  item.sortWeight = row.sort_weight;
+  if (internal) item.visible = !!row.visible;
   return item;
 }
 
@@ -132,31 +185,34 @@ function lastUpdated() {
 }
 
 function listPublic() {
-  const rows = db.prepare("SELECT * FROM apps WHERE visible = 1 ORDER BY sort_weight DESC, id").all();
+  const rows = db.prepare(`SELECT * FROM apps a WHERE visible = 1 ORDER BY ${GLOBAL_ORDER}`).all();
   const media = mediaByApp();
-  const items = rows.map((r) => toItem(r, media.get(r.id), false));
+  const details = products.read(db);
+  const items = rows.map((r) => toItem(r, media.get(r.id), details.get(r.id), false));
   return { generatedAt: lastUpdated(), count: items.length, items };
 }
 
 function exportAll() {
   const rows = db.prepare("SELECT * FROM apps ORDER BY id").all();
   const media = mediaByApp();
-  const items = rows.map((r) => toItem(r, media.get(r.id), true));
+  const details = products.read(db);
+  const items = rows.map((r) => toItem(r, media.get(r.id), details.get(r.id), true));
   return { generatedAt: lastUpdated(), count: items.length, items };
 }
 
 function listAdmin() {
   const rows = db
     .prepare(
-      `SELECT a.id, a.folder, a.name, a.bundle_id, a.tech, a.grp, a.visible, a.featured, a.sort_weight, a.updated_at,
-              json_extract(a.product, '$.tagline') AS tagline,
+      `SELECT a.id, a.project_id, a.folder, a.name, a.bundle_id, a.tech, a.grp, a.visible, a.in_reel, a.sort_weight, a.updated_at,
+              p.tagline,
               (SELECT count(*) FROM media m WHERE m.app_id = a.id AND m.type = 'shot')  AS shots,
               (SELECT count(*) FROM media m WHERE m.app_id = a.id AND m.type = 'video') AS videos
-       FROM apps a ORDER BY a.sort_weight DESC, a.id`
+       FROM apps a LEFT JOIN products p ON p.app_id = a.id ORDER BY ${GLOBAL_ORDER}`
     )
     .all();
   return rows.map((r) => ({
     id: r.id,
+    projectId: r.project_id,
     folder: r.folder,
     name: r.name,
     bundleId: r.bundle_id,
@@ -166,7 +222,7 @@ function listAdmin() {
     shots: r.shots,
     hasVideo: r.videos > 0,
     visible: !!r.visible,
-    featured: !!r.featured,
+    inReel: !!r.in_reel,
     sortWeight: r.sort_weight,
     updatedAt: r.updated_at,
   }));
@@ -178,6 +234,7 @@ function getApp(id) {
   const { shots, video } = mediaByApp(id).get(id) || EMPTY_MEDIA;
   return {
     id: row.id,
+    projectId: row.project_id,
     folder: row.folder,
     name: row.name,
     bundleId: row.bundle_id,
@@ -186,10 +243,10 @@ function getApp(id) {
     repoUrl: row.repo_url,
     csvUrl: row.csv_url,
     localPath: row.local_path,
-    product: parseJSON(row.product, null),
+    product: products.read(db, id).get(id) || null,
     storeListShots: parseJSON(row.store_list_shots, []),
     visible: !!row.visible,
-    featured: !!row.featured,
+    inReel: !!row.in_reel,
     sortWeight: row.sort_weight,
     shots,
     video,
@@ -226,7 +283,7 @@ function clean(input) {
   if (!TECHS.includes(tech)) throw new InputError(`tech 只能是 ${TECHS.filter(Boolean).join(" / ")}`);
 
   const product = input.product == null ? null : input.product;
-  if (product !== null && (typeof product !== "object" || Array.isArray(product))) throw new InputError("product 必须是对象");
+  products.validate(product, InputError);
 
   const listShots = input.storeListShots == null ? [] : input.storeListShots;
   if (!Array.isArray(listShots) || !listShots.every((n) => Number.isInteger(n) && n > 0)) throw new InputError("storeListShots 必须是正整数数组");
@@ -234,6 +291,7 @@ function clean(input) {
   const shots = input.shots == null ? [] : input.shots;
   if (!Array.isArray(shots)) throw new InputError("shots 必须是数组");
 
+  const video = mediaPath(input.video, "video") || null;
   const weight = Number(input.sortWeight || 0);
   if (!Number.isInteger(weight) || Math.abs(weight) > 1e6) throw new InputError("sortWeight 必须是整数");
 
@@ -246,18 +304,18 @@ function clean(input) {
     repo_url: str(input.repoUrl, "repoUrl"),
     csv_url: str(input.csvUrl, "csvUrl"),
     local_path: str(input.localPath, "localPath"),
-    product: product ? JSON.stringify(product) : null,
+    product,
     store_list_shots: listShots.length ? JSON.stringify(listShots) : null,
     visible: input.visible === false ? 0 : 1,
-    featured: input.featured ? 1 : 0,
+    in_reel: input.inReel && video ? 1 : 0,
     sort_weight: weight,
     shots: shots.map((p, i) => mediaPath(p, `shots[${i}]`)).filter(Boolean),
-    video: mediaPath(input.video, "video") || null,
+    video,
   };
 }
 
-const DATA_COLS = ["folder", "name", "bundle_id", "tech", "grp", "repo_url", "csv_url", "local_path", "product", "store_list_shots"];
-const FLAG_COLS = ["visible", "featured", "sort_weight"];
+const DATA_COLS = ["folder", "name", "bundle_id", "tech", "grp", "repo_url", "csv_url", "local_path", "store_list_shots"];
+const FLAG_COLS = ["visible", "in_reel", "sort_weight"];
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
 function writeMedia(appId, shots, video) {
@@ -267,10 +325,13 @@ function writeMedia(appId, shots, video) {
   if (video) ins.run(appId, "video", video, 0);
 }
 
-function insertRow(c, cols) {
+function insertRow(c, cols, projectId) {
+  cols = [...cols, "project_id"];
+  c.project_id = projectId || allocateCode(c.folder);
   const sql = `INSERT INTO apps (${cols.join(", ")}) VALUES (${cols.map(() => "?").join(", ")})`;
   const id = Number(db.prepare(sql).run(...cols.map((k) => c[k])).lastInsertRowid);
   writeMedia(id, c.shots, c.video);
+  products.write(db, id, c.product);
   return id;
 }
 
@@ -278,6 +339,7 @@ function updateRow(id, c, cols) {
   const sql = `UPDATE apps SET ${cols.map((k) => `${k} = ?`).join(", ")}, updated_at = ${NOW} WHERE id = ?`;
   db.prepare(sql).run(...cols.map((k) => c[k]), id);
   writeMedia(id, c.shots, c.video);
+  products.write(db, id, c.product);
 }
 
 function uniqueGuard(fn) {
@@ -296,31 +358,65 @@ function createApp(input) {
 
 function updateApp(id, input) {
   const c = clean(input);
-  if (!db.prepare("SELECT 1 FROM apps WHERE id = ?").get(id)) return false;
-  uniqueGuard(() => tx(() => updateRow(id, c, [...DATA_COLS, ...FLAG_COLS])));
-  return true;
+  return uniqueGuard(() => tx(() => {
+    const row = db.prepare("SELECT updated_at FROM apps WHERE id = ?").get(id);
+    if (!row) return false;
+    if (input.updatedAt && input.updatedAt !== row.updated_at) throw new InputError("作品已更新，请重新打开编辑", 409);
+    updateRow(id, c, [...DATA_COLS, ...FLAG_COLS]);
+    return true;
+  }));
 }
 
 function deleteApp(id) {
   return db.prepare("DELETE FROM apps WHERE id = ?").run(id).changes > 0;
 }
 
-function setFlags(ids, flags) {
+function updateFlags(ids, flags) {
   if (!Array.isArray(ids) || !ids.length || !ids.every(Number.isInteger)) throw new InputError("ids 必须是非空整数数组");
   const sets = [];
   const vals = [];
   if (typeof flags.visible === "boolean") sets.push("visible = ?"), vals.push(flags.visible ? 1 : 0);
-  if (typeof flags.featured === "boolean") sets.push("featured = ?"), vals.push(flags.featured ? 1 : 0);
-  if (!sets.length) throw new InputError("至少指定 visible 或 featured");
+  if (typeof flags.inReel === "boolean") {
+    if (flags.inReel && db.prepare(`SELECT 1 FROM apps WHERE id IN (${ids.map(() => "?").join(",")})
+      AND NOT EXISTS (SELECT 1 FROM media WHERE app_id = apps.id AND type = 'video') LIMIT 1`).get(...ids)) {
+      throw new InputError("只有带演示录屏的作品可以加入影院");
+    }
+    sets.push("in_reel = ?");
+    vals.push(flags.inReel ? 1 : 0);
+  }
+  if (!sets.length) throw new InputError("至少指定 visible 或 inReel");
   const sql = `UPDATE apps SET ${sets.join(", ")}, updated_at = ${NOW} WHERE id IN (${ids.map(() => "?").join(", ")})`;
   return db.prepare(sql).run(...vals, ...ids).changes;
 }
 
-// 按 folder 合并：新记录直接插入；已有记录在 overwrite 时更新数据字段，保留上下架、精选和排序
+function setFlags(ids, flags) {
+  return tx(() => updateFlags(ids, flags));
+}
+
+// 排名相对于全库，包括下架作品和其他筛选页中的作品。
+function moveApp(id, position) {
+  if (!Number.isInteger(position)) throw new InputError("请输入整数名次");
+  return tx(() => {
+    const rows = db.prepare(`SELECT id, sort_weight FROM apps a ORDER BY ${GLOBAL_ORDER}`).all();
+    const from = rows.findIndex((r) => r.id === id);
+    if (from < 0) throw new InputError("作品不存在", 404);
+    if (position < 1 || position > rows.length) throw new InputError(`名次须在 1 到 ${rows.length} 之间`);
+    if (from === position - 1) return;
+    rows.splice(position - 1, 0, rows.splice(from, 1)[0]);
+    const update = db.prepare(`UPDATE apps SET sort_weight = ?, updated_at = ${NOW} WHERE id = ?`);
+    rows.forEach((row, i) => {
+      const weight = rows.length - i;
+      if (weight !== row.sort_weight) update.run(weight, row.id);
+    });
+  });
+}
+
+// 按 folder 合并：新记录直接插入；已有记录在 overwrite 时更新数据字段，保留上下架、影院选择和排序
 function importItems(items, overwrite) {
   const find = db.prepare("SELECT id FROM apps WHERE folder = ?");
   const stats = { inserted: 0, updated: 0, skipped: 0 };
   tx(() => {
+    const firstImport = countApps() === 0;
     for (const raw of items) {
       const c = clean({
         ...raw,
@@ -329,10 +425,17 @@ function importItems(items, overwrite) {
         video: raw.demoRecording,
       });
       const hit = find.get(c.folder);
-      if (!hit) insertRow(c, DATA_COLS), stats.inserted++;
-      else if (overwrite) updateRow(hit.id, c, DATA_COLS), stats.updated++;
-      else stats.skipped++;
+      if (!hit) {
+        if (raw.projectId != null && !/^[0-9A-F]{8}$/.test(raw.projectId)) throw new InputError("项目 ID 格式不正确");
+        insertRow(c, [...DATA_COLS, ...FLAG_COLS], raw.projectId);
+        stats.inserted++;
+      } else if (overwrite) {
+        updateRow(hit.id, c, DATA_COLS);
+        if (!c.video) db.prepare("UPDATE apps SET in_reel = 0 WHERE id = ?").run(hit.id);
+        stats.updated++;
+      } else stats.skipped++;
     }
+    if (firstImport && !items.some((item) => Object.hasOwn(item, "inReel"))) initializeReel();
   });
   return stats;
 }
@@ -364,16 +467,18 @@ const sessions = {
 module.exports = {
   DB_FILE,
   InputError,
-  listPublic,
+  listPublic: () => tx(listPublic, false),
   listAdmin,
-  exportAll,
-  getApp,
+  exportAll: () => tx(exportAll, false),
+  getApp: (id) => tx(() => getApp(id), false),
   createApp,
   updateApp,
   deleteApp,
   setFlags,
+  moveApp,
   importItems,
   countApps,
   dataVersion,
   sessions,
+  close: () => db.close(),
 };

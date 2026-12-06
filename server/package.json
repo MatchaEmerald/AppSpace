@@ -12,6 +12,7 @@
     "start:prod": "node -e \"process.env.NODE_ENV='production';require('./index.js')\"",
     "import": "node import.js",
     "import:overwrite": "node import.js --overwrite",
-    "upload:resources": "node upload-resources.js"
+    "upload:resources": "node upload-resources.js",
+    "test": "node --test test/catalog.test.js"
   }
 }
