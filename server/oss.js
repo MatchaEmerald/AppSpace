@@ -1,12 +1,7 @@
 /**
  * 阿里云 OSS 浏览器直传：后端只签发 PostObject V4 表单，文件由浏览器直接上传到 OSS，不经过本服务。
- * 环境变量（可写在项目根目录 .env）：
- *   OSS_BUCKET              Bucket 名称
- *   OSS_REGION              地域 ID，如 cn-hangzhou
- *   OSS_ACCESS_KEY_ID       建议使用只授权该 Bucket 写入的 RAM 子账号
- *   OSS_ACCESS_KEY_SECRET
- *   OSS_PREFIX              上传目录，默认 resources/uploads
- *   OSS_PUBLIC_BASE         访问域名（CDN 或自定义域名），默认 https://<bucket>.oss-<region>.aliyuncs.com
+ * 桶固定为 appspace-assets（华北2 北京）。密钥从环境变量读取：OSS_ACCESS_KEY_ID、OSS_ACCESS_KEY_SECRET
+ * （建议 RAM 子账号，权限只需该 Bucket 的 oss:PutObject）。
  * Bucket 需配置跨域规则：来源填后台地址，允许 POST。
  */
 const crypto = require("crypto");
@@ -19,14 +14,14 @@ const KINDS = {
   video: { max: 500 * MB, ext: /\.(mp4|mov|webm)$/i, label: "录屏支持 mp4 / mov / webm" },
 };
 
-const bucket = process.env.OSS_BUCKET || "";
-const region = (process.env.OSS_REGION || "").replace(/^oss-/, "");
+const bucket = "appspace-assets";
+const region = "cn-beijing";
+const prefix = "resources/uploads";
 const keyId = process.env.OSS_ACCESS_KEY_ID || "";
 const secret = process.env.OSS_ACCESS_KEY_SECRET || "";
-const prefix = (process.env.OSS_PREFIX || "resources/uploads").replace(/^\/+|\/+$/g, "");
-const enabled = !!(bucket && region && keyId && secret);
+const enabled = !!(keyId && secret);
 const host = `https://${bucket}.oss-${region}.aliyuncs.com`;
-const publicBase = (process.env.OSS_PUBLIC_BASE || host).replace(/\/+$/, "");
+const publicBase = host;
 
 const hmac = (key, data) => crypto.createHmac("sha256", key).update(data).digest();
 

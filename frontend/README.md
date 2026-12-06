@@ -2,15 +2,15 @@
 
 纯静态 H5 站点（原生 JS / CSS，无构建步骤，不需要 Node 服务器），由 Docker 里的 nginx 托管，固定端口 **3000**。
 
-数据优先读取后端接口 `/api/apps`（nginx 转发到 `server/`，见下文“与后端联动”）；后端未启动时自动改读项目根目录的 `cloned-ios-apps.json`。截图与录屏来自 `resources/`。
+作品数据全部来自后端接口（nginx 转发到 `server/`，见下文“与后端联动”），需要先启动后端。截图与录屏来自 `resources/` 或 OSS。
 
 ## 目录要求
 
-镜像只打包页面本身（`index.html`、`assets/`），数据与媒体资源在运行时以只读方式挂载，因此需保持如下结构：
+镜像只打包页面本身（`index.html`、`assets/`），媒体资源在运行时以只读方式挂载，因此需保持如下结构：
 
 ```
 Appspace/
-├── cloned-ios-apps.json   # 作品数据（后端不可用时的兜底）
+├── cloned-ios-apps.json   # 作品初始数据，后端数据库为空时自动导入
 ├── resources/             # 商店截图与演示录屏（体积较大，不打进镜像）
 ├── server/                # 后端 + 后台（Node 项目，独立启动）
 └── frontend/              # 本目录
@@ -67,7 +67,7 @@ docker-compose down         # 停止并移除容器
 
 ### 一键更新（拉取代码并重启）
 
-`deploy.sh` 会依次执行 `git pull`、重建并重启容器，然后检查首页、静态数据和后端接口是否可访问。首次在服务器上把它装成全局命令：
+`deploy.sh` 会依次执行 `git pull`、重建并重启容器，然后检查首页和后端接口是否可访问。首次在服务器上把它装成全局命令：
 
 ```bash
 chmod +x /home/AppSpace/frontend/deploy.sh
@@ -77,7 +77,7 @@ sudo ln -sf /home/AppSpace/frontend/deploy.sh /usr/local/bin/res-restart
 之后在任意目录执行 `res-restart` 即可。
 
 修改了 `frontend/` 下的页面代码后，需要重新构建：`docker-compose up -d --build`。
-更新 `resources/` 或 `cloned-ios-apps.json` 不需要重建，刷新页面即可。
+更新 `resources/` 或在后台修改作品不需要重建，刷新页面即可。
 
 ## 使用 docker 命令启动
 
@@ -92,7 +92,6 @@ macOS / Linux：
 docker run -d --name appspace-frontend -p 3000:3000 \
   --add-host host.docker.internal:host-gateway \
   -v "$(pwd)/../resources:/usr/share/nginx/html/resources:ro" \
-  -v "$(pwd)/../cloned-ios-apps.json:/usr/share/nginx/html/cloned-ios-apps.json:ro" \
   --restart unless-stopped \
   appspace-frontend
 ```
@@ -102,7 +101,6 @@ Windows PowerShell：
 ```powershell
 docker run -d --name appspace-frontend -p 3000:3000 `
   -v "${PWD}\..\resources:/usr/share/nginx/html/resources:ro" `
-  -v "${PWD}\..\cloned-ios-apps.json:/usr/share/nginx/html/cloned-ios-apps.json:ro" `
   --restart unless-stopped `
   appspace-frontend
 ```
@@ -115,27 +113,40 @@ docker run -d --name appspace-frontend -p 3000:3000 `
 
 ## 与后端联动
 
-后端在宿主机上单独启动（项目根目录执行 `node server/index.js`，默认端口 3001，后台地址 `http://服务器:3001/admin/`）。nginx 只把公开接口 `/api/apps` 转发到环境变量 `API_UPSTREAM`，默认 `http://host.docker.internal:3001`，即宿主机的 3001 端口；后台和管理接口不经过前台暴露。
+后端在宿主机上单独启动（项目根目录执行 `node server/index.js`，默认端口 3001，后台地址 `http://服务器:3001/admin/`）。nginx 只把下面的公开接口转发到环境变量 `API_UPSTREAM`，默认 `http://host.docker.internal:3001`，即宿主机的 3001 端口；登录和管理接口不经过前台暴露，且只放行 GET。
+
+| 页面区块 | 接口 | 请求时机 | 返回 |
+|---|---|---|---|
+| 首屏统计、滚动字幕、页脚 | `GET /api/stats` | 打开页面 | 作品数、视频数、截图数、各技术栈数量、更新时间 |
+| 首屏大图墙 | `GET /api/home/wall` | 打开页面 | 每日挑选的 24 张截图路径（只有路径） |
+| 今日精选 | `GET /api/home/spotlight` | 滚动到该区块 | 5 个作品：名称、图标、分类、一句话介绍、概述、录屏、前 3 张截图（后台设为精选的优先） |
+| 演示影院 | `GET /api/home/reel` | 滚动到该区块附近 | 20 个作品的名称、图标、录屏、封面，以及录屏总数 |
+| 作品墙、索引 | `GET /api/apps?media=&tech=&q=&sort=&page=&size=&shots=` | 滚动到该区块附近；作品墙每页 20 条、滚到底再取下一页 | 分页列表（卡片所需字段）、总数、各技术栈数量 |
+| 作品详情 | `GET /api/apps/:folder`（附带作品墙当前的筛选参数） | 打开详情 | 完整作品信息，以及在当前筛选下的序号、上一个、下一个（只含名称、图标、封面） |
+| 搜索面板 | `GET /api/search?q=` | 输入关键词 | 前 40 条匹配（名称、图标、截图数）和总数 |
+
+参数取值：`media` 为 `all` / `video` / `shots` / `any`（有视频或截图），`tech` 为 `Swift` / `OC` / `Flutter` / `RN` / `Other`，`sort` 为 `featured` / `name` / `shots` / `random`，`size` 最大 1000，`shots` 限制每条返回的展示截图张数（索引视图传 5，不传则返回全部）。首页三个区块按 UTC 日期每天轮换一次。等待接口时各区块显示骨架屏。
 
 - 后端端口或地址不同：修改 `docker-compose.yml` 中的 `API_UPSTREAM` 后执行 `docker-compose up -d`。
-- 不部署后端：无需任何改动，接口返回 502 时页面自动改读 `cloned-ios-apps.json`。
+- 后端未启动时页面显示“无法读取作品数据”，必须先部署后端。
 
-## 图片走 OSS / CDN（可选）
+## 素材地址：本地 vs 打包后
 
-如果把 `resources/` 上传到对象存储，可在 `index.html` 中修改配置，页面会从该地址加载图片和视频：
+素材地址由 `assets/js/config.js` 决定，数据里的路径形如 `resources/xxx/01.webp`：
 
-```html
-<script>window.APPSPACE_CONFIG = { assetBase: "https://your-bucket.oss-cn-hangzhou.aliyuncs.com/", ossResize: true };</script>
-```
+| 场景 | `assetBase` | 图片和视频来源 |
+|---|---|---|
+| 本地调试（`node server/index.js`，访问 `http://localhost:3001/`） | 空 | 项目根目录的 `resources/`，不消耗 OSS 流量 |
+| Docker 打包后 | `https://appspace-assets.oss-cn-beijing.aliyuncs.com/` | OSS，对象键与本地路径一致 |
 
-- `assetBase`：资源前缀，留空表示使用本服务器。数据里的路径形如 `resources/xxx/01.webp`，因此存储桶中需保留 `resources/` 这一层目录。
-- `ossResize`：是否追加阿里云 OSS 的 `x-oss-process` 参数，按显示尺寸获取缩略图。
-
-此时容器内可以不挂载 `resources/`，只挂载 `cloned-ios-apps.json`。
+- 打包时由 Dockerfile 覆盖 `config.js`，地址在 `docker-compose.yml` 的 `build.args.ASSET_BASE` 中修改；构建参数 `OSS_RESIZE=true` 可按显示尺寸获取缩略图（需开通 OSS 图片处理）。
+- 本地的 `config.js` 保持为空，不要提交 OSS 地址。新增素材后用 `node server/upload-resources.js` 同步到 OSS。
+- 打包后容器内可以不挂载 `resources/`；图标路径由后端随作品数据返回，后端读不到本地图标清单时会从 OSS 拉取。
+- 页面会读取图标像素来计算配色，从 OSS 读取需要在 Bucket 的跨域设置中允许前台域名的 GET 请求；未配置时页面照常显示，只是配色退回默认。
 
 ## 常见问题
 
-- **页面提示无法读取数据**：检查 `cloned-ios-apps.json` 是否存在于项目根目录。若挂载前文件不存在，Docker 会在宿主机创建同名空目录，需删除该目录后放回文件再启动。
+- **页面提示无法读取作品数据**：执行 `curl -i http://localhost:3000/api/stats`，返回 502 说明后端没有启动或 nginx 连不上后端，处理方法见下一条。
 - **图片或视频 404**：确认 `resources/` 已正确挂载，可执行 `docker exec appspace-frontend ls /usr/share/nginx/html/resources` 检查。
-- **后台改了数据前台不变**：执行 `curl -i http://localhost:3000/api/apps`，返回 502 说明 nginx 连不上后端，检查后端是否已启动、`API_UPSTREAM` 是否正确，以及云服务器安全组 / 防火墙是否拦截了容器访问宿主机 3001 端口。
+- **后台改了数据前台不变**：执行 `curl -i http://localhost:3000/api/stats`，返回 502 说明 nginx 连不上后端，检查后端是否已启动、`API_UPSTREAM` 是否正确，以及云服务器安全组 / 防火墙是否拦截了容器访问宿主机 3001 端口。
 - **Windows 上挂载很慢或看不到文件**：在 Docker Desktop 的 Settings → Resources → File sharing 中允许访问项目所在磁盘。

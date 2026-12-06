@@ -23,6 +23,7 @@
     <symbol id="i-left" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M15 5l-7 7 7 7"/></symbol>
     <symbol id="i-right" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M7 17 17 7M9 7h8v8"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 20V4M6 10l6-6 6 6"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M12 4v16M6 14l6 6 6-6"/></symbol>
     <symbol id="i-external" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></symbol>
     <symbol id="i-link" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="M10 14a4.5 4.5 0 0 0 6.4 0l3.2-3.2a4.5 4.5 0 0 0-6.4-6.4L12 5.6M14 10a4.5 4.5 0 0 0-6.4 0l-3.2 3.2a4.5 4.5 0 0 0 6.4 6.4l1.2-1.2"/></symbol>
@@ -172,6 +173,11 @@
     <span class="dock__count" id="dockCount"></span>
   </div>
 
+  <button class="to-top" id="toTop" aria-label="回到顶部" title="回到顶部" tabindex="-1">
+    <svg class="to-top__ring" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22.5" /></svg>
+    <svg class="to-top__icon"><use href="#i-up" /></svg>
+  </button>
+
   <nav class="alpha" id="alphaRail" aria-label="字母索引" hidden></nav>
   <div class="hover-preview" id="hoverPreview" aria-hidden="true"></div>
   <div class="cursor" id="cursor" aria-hidden="true"><i class="cursor__dot"></i><i class="cursor__ring"></i><i class="cursor__pulse"></i></div>
@@ -218,11 +224,7 @@
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-  <script>
-    // 素材托管配置：迁移到 OSS 后把 assetBase 改成 Bucket / CDN 域名（如 "https://cdn.example.com/"），
-    // ossResize 设为 true 会按显示尺寸追加 x-oss-process 缩放参数，只拉取需要的分辨率。
-    window.APPSPACE_CONFIG = { assetBase: "", ossResize: false };
-  </script>
+  <script src="assets/js/config.js"></script>
   <script src="assets/js/app.js" defer></script>
 </body>
 </html>

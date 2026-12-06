@@ -4,7 +4,13 @@ const path = require("path");
 // node:sqlite 在 Node 24 仍标记为实验特性，加载时会打印一条警告
 const emitWarning = process.emitWarning;
 process.emitWarning = (w, ...rest) => (/SQLite/.test(String(w)) ? undefined : emitWarning.call(process, w, ...rest));
-const { DatabaseSync } = require("node:sqlite");
+let DatabaseSync;
+try {
+  ({ DatabaseSync } = require("node:sqlite"));
+} catch {
+  console.error(`当前 Node ${process.version} 不支持内置 SQLite，请升级到 Node 22.13 或更高版本`);
+  process.exit(1);
+}
 process.emitWarning = emitWarning;
 
 const ROOT = path.resolve(__dirname, "..");
@@ -335,6 +341,11 @@ function countApps() {
   return db.prepare("SELECT count(*) AS n FROM apps").get().n;
 }
 
+// 本连接或其他进程（如导入脚本）写入后都会变化，用于让读缓存失效
+function dataVersion() {
+  return `${db.prepare("SELECT total_changes() AS n").get().n}:${db.prepare("PRAGMA data_version").get().data_version}`;
+}
+
 /* ---------- 会话 ---------- */
 
 const sessions = {
@@ -363,5 +374,6 @@ module.exports = {
   setFlags,
   importItems,
   countApps,
+  dataVersion,
   sessions,
 };

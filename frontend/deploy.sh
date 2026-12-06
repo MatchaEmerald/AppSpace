@@ -32,9 +32,10 @@ cd "$REPO_DIR"
 git pull --ff-only || fail "git pull 失败（本地可能有未提交的改动或分叉），请手动处理后重试"
 git log -1 --format='当前版本：%h %s（%cr）'
 
-step "检查数据与素材"
-[ -f cloned-ios-apps.json ] || fail "缺少 $REPO_DIR/cloned-ios-apps.json（若是同名目录，请删除后放回文件）"
-[ -d resources ] || warn "缺少 $REPO_DIR/resources/，图片和视频将无法显示（该目录不在 git 中，需单独上传）"
+step "检查素材目录"
+[ -d resources ] || warn "缺少 $REPO_DIR/resources/：图片和视频走 OSS 不受影响"
+# 旧版把 cloned-ios-apps.json 挂进容器；当时文件缺失会被 Docker 建成同名空目录
+[ -d cloned-ios-apps.json ] && warn "cloned-ios-apps.json 是一个目录（旧版挂载遗留），后端首次导入数据需要的是同名 JSON 文件"
 
 if docker ps -a --format '{{.Names}}' | grep -qx "$LEGACY_CONTAINER"; then
   step "删除旧版容器 $LEGACY_CONTAINER"
@@ -57,10 +58,8 @@ if [ "${code:-}" != "200" ]; then
   fail "首页没有返回 200（最后一次状态码：${code:-无响应}），请查看上面的日志"
 fi
 
-data="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PORT/cloned-ios-apps.json" || true)"
-api="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PORT/api/apps" || true)"
-echo "首页 200 · 静态数据 $data · 后端接口 $api"
-[ "$data" = "200" ] || warn "静态数据不可访问，检查 cloned-ios-apps.json 挂载"
-[ "$api" = "200" ] || warn "后端接口不可用，页面将使用静态 JSON（未启动后端时属正常）"
+api="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$PORT/api/stats" || true)"
+echo "首页 200 · 后端接口 $api"
+[ "$api" = "200" ] || warn "后端接口不可用（状态码 $api），页面将显示“无法读取作品数据”。请在项目根目录启动后端：node server/index.js"
 
 printf '\n\033[1;32m部署完成\033[0m：http://服务器IP:%s/\n' "$PORT"

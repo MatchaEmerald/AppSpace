@@ -21,19 +21,26 @@ const MIME = {
   ".webm": "video/webm",
 };
 
+// 生产环境前台由 frontend/ 的 Docker 独立部署；本地调试时顺带提供前台，素材直接读本地 resources/
+const SERVE_FRONTEND = process.env.NODE_ENV !== "production";
+
 // 浏览器路径 -> 磁盘相对路径（相对项目根目录）。返回 { redirect } 时发 302。
-// 前台由 frontend/ 独立部署，这里只提供后台页面和后台预览用的素材。
 function locate(rel) {
   if (rel.includes("..")) return null;
-  if (!rel || rel === "admin") return { redirect: "/admin/" };
+  if (rel === "admin") return { redirect: "/admin/" };
+  if (!rel) return SERVE_FRONTEND ? "frontend/index.html" : { redirect: "/admin/" };
   if (rel.endsWith("/")) rel += "index.html";
   if (rel.startsWith("admin/")) return "server/" + rel;
   if (rel.startsWith("resources/")) return rel;
+  if (SERVE_FRONTEND && (rel === "index.html" || rel.startsWith("assets/"))) return "frontend/" + rel;
   return null;
 }
 
 // 支持 Range 请求（视频可拖动进度）
-module.exports = function serveStatic(req, res, pathname) {
+module.exports = serveStatic;
+module.exports.SERVE_FRONTEND = SERVE_FRONTEND;
+
+function serveStatic(req, res, pathname) {
   let rel;
   try {
     rel = decodeURIComponent(pathname).replace(/^\/+/, "");

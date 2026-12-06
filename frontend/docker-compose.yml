@@ -3,7 +3,11 @@ version: "3"
 
 services:
   frontend:
-    build: .
+    build:
+      context: .
+      args:
+        # 图片和视频的加载地址；本地调试不走 Docker，始终读本地 resources/
+        ASSET_BASE: https://appspace-assets.oss-cn-beijing.aliyuncs.com/
     image: appspace-frontend
     container_name: appspace-frontend
     ports:
@@ -14,5 +18,4 @@ services:
       - "host.docker.internal:host-gateway"
     volumes:
       - ../resources:/usr/share/nginx/html/resources:ro
-      - ../cloned-ios-apps.json:/usr/share/nginx/html/cloned-ios-apps.json:ro
     restart: unless-stopped

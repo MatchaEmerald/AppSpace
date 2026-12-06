@@ -3,16 +3,19 @@
  * Appspace 后端：/api（SQLite）+ 后台页面 /admin/。零依赖，需 Node 22.13+。
  * 用法（在项目根目录）：node server/index.js [port]      默认 3001，也可用环境变量 PORT
  * 后台密码通过环境变量 ADMIN_PASSWORD 设置，或写在项目根目录的 .env 中。
+ * 未设置 NODE_ENV=production 时同时提供前台页面（素材读本地 resources/），用于本地联调。
  */
 const fs = require("fs");
 const path = require("path");
 const http = require("http");
+const zlib = require("zlib");
 
 const ROOT = path.resolve(__dirname, "..");
 const ENV_FILE = path.join(ROOT, ".env");
 if (fs.existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
 const db = require("./db");
+const catalog = require("./catalog");
 const auth = require("./auth");
 const oss = require("./oss");
 const serveStatic = require("./static");
@@ -27,10 +30,17 @@ if (db.countApps() === 0 && fs.existsSync(SEED_FILE)) {
 }
 
 function send(res, status, data, headers = {}) {
-  const body = data === undefined ? "" : JSON.stringify(data);
+  let body = data === undefined ? "" : JSON.stringify(data);
+  const extra = {};
+  if (body.length > 1024 && /\bgzip\b/.test(res.req.headers["accept-encoding"] || "")) {
+    body = zlib.gzipSync(body);
+    extra["Content-Encoding"] = "gzip";
+    extra.Vary = "Accept-Encoding";
+  }
   res.writeHead(status, {
     "Content-Type": "application/json; charset=utf-8",
     "Cache-Control": "no-store",
+    ...extra,
     ...headers,
   });
   res.end(body);
@@ -61,11 +71,32 @@ function readBody(req) {
   });
 }
 
-async function handleApi(req, res, pathname) {
+// 前台公开接口，按页面区块拆分
+const PUBLIC = {
+  "/api/stats": catalog.stats,
+  "/api/home/wall": catalog.wall,
+  "/api/home/spotlight": catalog.spotlight,
+  "/api/home/reel": catalog.reel,
+  "/api/apps": catalog.list,
+  "/api/search": catalog.search,
+};
+
+async function handleApi(req, res, pathname, params) {
   const m = req.method;
 
-  if (pathname === "/api/apps" && m === "GET") {
-    return send(res, 200, db.listPublic(), { "Cache-Control": "no-cache" });
+  if (m === "GET" && PUBLIC[pathname]) {
+    return send(res, 200, PUBLIC[pathname](params), { "Cache-Control": "no-cache" });
+  }
+  const one = /^\/api\/apps\/([^/]+)$/.exec(pathname);
+  if (one && m === "GET") {
+    let folder;
+    try {
+      folder = decodeURIComponent(one[1]);
+    } catch {
+      return send(res, 400, { error: "作品标识不合法" });
+    }
+    const data = catalog.detail(folder, params);
+    return data ? send(res, 200, data, { "Cache-Control": "no-cache" }) : send(res, 404, { error: "作品不存在" });
   }
 
   if (pathname === "/api/login" && m === "POST") {
@@ -126,17 +157,18 @@ async function handleApi(req, res, pathname) {
 
 http
   .createServer(async (req, res) => {
-    let pathname;
+    let url;
     try {
-      pathname = new URL(req.url, "http://x").pathname;
+      url = new URL(req.url, "http://x");
     } catch {
       res.writeHead(400).end();
       return;
     }
+    const { pathname } = url;
 
     if (pathname === "/api" || pathname.startsWith("/api/")) {
       try {
-        await handleApi(req, res, pathname);
+        await handleApi(req, res, pathname, url.searchParams);
       } catch (err) {
         if (err instanceof db.InputError) send(res, err.status, { error: err.message });
         else {
@@ -161,7 +193,8 @@ http
     throw err;
   })
   .listen(port, () => {
-    console.log(`Appspace 后端已启动：http://localhost:${port}/api/apps`);
+    console.log(`Appspace 后端已启动：http://localhost:${port}/api/stats`);
+    if (serveStatic.SERVE_FRONTEND) console.log(`前台（本地调试，素材读本地 resources/）：http://localhost:${port}/`);
     console.log(`后台：http://localhost:${port}/admin/${auth.enabled ? "" : "（未设置 ADMIN_PASSWORD，暂不可登录）"}`);
     console.log(`数据库：${path.relative(ROOT, db.DB_FILE)}`);
     console.log(`OSS 直传：${oss.enabled ? "已启用" : "未配置（后台只能手动填写素材路径）"}`);

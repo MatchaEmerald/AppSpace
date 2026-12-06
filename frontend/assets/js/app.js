@@ -1,15 +1,13 @@
 (() => {
   "use strict";
 
-  // 数据集里的素材路径相对于站点根（/resources、/cloned-ios-apps.json）
+  // 数据里的素材路径相对于站点根（/resources）
   const PROJECT_ROOT = "/";
-  const API_URL = PROJECT_ROOT + "api/apps";
-  const DATA_URL = PROJECT_ROOT + "cloned-ios-apps.json";
-  const ICON_MANIFEST_URL = PROJECT_ROOT + "resources/app-icons-web/manifest.json";
+  const API_ROOT = PROJECT_ROOT + "api/";
 
   const PAGE_SIZE = 20;
-  const SPOT_COUNT = 5;
-  const REEL_COUNT = 20;
+  const INDEX_SIZE = 1000;
+  const PREVIEW_SHOTS = 5;
   const WALL_LAG = [0.5, 2.4, 1.2, 3.2];
   const WALL_HEAD = [0, 0.3, 0.1, 0.22];
   const WALL_PX = [0.02, 0.085, 0.045, 0.11];
@@ -72,6 +70,7 @@
     dockQuery: byId("dockQuery"),
     dockSearch: byId("dockSearch"),
     dockCount: byId("dockCount"),
+    toTop: byId("toTop"),
     alpha: byId("alphaRail"),
     preview: byId("hoverPreview"),
     cursor: byId("cursor"),
@@ -97,10 +96,15 @@
   };
 
   const state = {
-    apps: [],
-    byId: new Map(),
-    icons: {},
+    stats: null,
+    cards: new Map(),
+    reelApps: new Map(),
     list: [],
+    total: 0,
+    listSeq: 0,
+    listReady: false,
+    loading: false,
+    retryAt: 0,
     rendered: 0,
     filter: "all",
     tech: "all",
@@ -109,6 +113,9 @@
     view: "wall",
     alphaOn: false,
     current: null,
+    ctx: null,
+    details: new Map(),
+    routeSeq: 0,
     detailPushed: false,
     detailLocked: false,
     autoplay: false,
@@ -128,6 +135,7 @@
     String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const CONFIG = Object.assign({ assetBase: "", ossResize: false }, window.APPSPACE_CONFIG || {});
   const ASSET_BASE = CONFIG.assetBase ? CONFIG.assetBase.replace(/\/?$/, "/") : PROJECT_ROOT;
+  const REMOTE_ASSETS = ASSET_BASE !== PROJECT_ROOT;
   const IMG_STEPS = [240, 360, 540, 720, 960, 1290];
   const asset = (p) => (/^(?:[a-z]+:|\/)/i.test(p) ? p : ASSET_BASE + p);
   const url = (p) => (p ? esc(encodeURI(asset(p))) : "");
@@ -155,24 +163,19 @@
     }
     return h >>> 0;
   }
-  function rng(seed) {
-    let s = seed | 0;
-    return () => {
-      s = (s + 0x6d2b79f5) | 0;
-      let t = Math.imul(s ^ (s >>> 15), 1 | s);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
+
+  // 元素进入视口（含 margin 扩展范围）时执行一次
+  function whenNear(node, margin, fn) {
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        io.disconnect();
+        fn();
+      },
+      { rootMargin: margin }
+    );
+    io.observe(node);
   }
-  function shuffle(arr, rand) {
-    const a = arr.slice();
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(rand() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  }
-  const daySeed = Number(new Date().toISOString().slice(0, 10).replace(/-/g, ""));
 
   function isVisible(node) {
     if (!node) return false;
@@ -226,68 +229,64 @@
     return m ? parseInt(m[1], 10) : k + 1;
   };
 
-  function normTech(raw) {
-    const t = (raw.tech || "").trim();
-    if (TECH[t] && t !== "Other") return t;
-    const f = raw.folder || "";
-    if (/sw(?:if|fi)t/i.test(f)) return "Swift";
-    if (/flutter/i.test(f)) return "Flutter";
-    if (/-oc(?:-|$)/i.test(f)) return "OC";
-    if (/-rn(?:-|$)/i.test(f)) return "RN";
-    return "Other";
-  }
+  // 接口返回原始 PNG 路径；页面优先加载压缩后的 WebP，失败时回退原图
+  const shotImg = (p, k = 0) => {
+    const src = toWebShot(p);
+    return { type: "image", src, fallback: src !== p ? p : "", no: seqNo(src, k) };
+  };
 
-  function normalize(raw, order) {
+  // 各接口按区块只返回部分字段：详情给全部截图 shots，列表类给展示截图 showcase，翻页只给封面 cover
+  function normalize(raw) {
     const name = (raw.name || raw.folder || "未命名").trim();
-    const pngs = raw.storeScreenshots || [];
-    const webs =
-      Array.isArray(raw.storeScreenshotsWeb) && raw.storeScreenshotsWeb.length === pngs.length ? raw.storeScreenshotsWeb : pngs.map(toWebShot);
-    const shots = webs
-      .map((src, k) => ({ type: "image", src, fallback: pngs[k] && pngs[k] !== src ? pngs[k] : "", no: seqNo(src, k) }))
-      .sort((a, b) => a.no - b.no);
-
-    let video = null;
-    if (raw.demoRecording || raw.demoRecordingWeb) {
-      const src = raw.demoRecordingWeb || toWebVideo(raw.demoRecording);
-      video = {
-        type: "video",
-        src,
-        fallback: raw.demoRecording && raw.demoRecording !== src ? raw.demoRecording : "",
-        poster: raw.demoPoster || (shots[0] && shots[0].src) || "",
-        file: (raw.demoRecording || src).split("/").pop(),
-      };
-    }
-    const media = video ? [video, ...shots] : shots;
-    const h = hashStr(name);
+    const shots = (raw.shots || []).map(shotImg);
     // 商店列表图（内购价目页）不适合作展示，展示位只用其余截图
     const storeList = new Set(Array.isArray(raw.storeListShots) ? raw.storeListShots : []);
     const clean = shots.filter((s) => !storeList.has(s.no));
-    const showcase = clean.length ? clean : shots;
-    if (video && showcase[0]) video.poster = showcase[0].src;
-    const product = raw.product && typeof raw.product === "object" ? raw.product : null;
+    const showcase = raw.showcase ? raw.showcase.map(shotImg) : clean.length ? clean : shots;
+    const cover = raw.cover ? shotImg(raw.cover) : showcase[0] || null;
+
+    let video = null;
+    if (raw.video) {
+      const src = toWebVideo(raw.video);
+      const poster = raw.poster ? shotImg(raw.poster) : cover;
+      video = { type: "video", src, fallback: raw.video !== src ? raw.video : "", poster: poster ? poster.src : "", file: raw.video.split("/").pop() };
+    }
+    const product = raw.product || (raw.tagline || raw.category || raw.summary ? { tagline: raw.tagline, category: raw.category, summary: raw.summary } : null);
 
     return {
       id: raw.folder || name,
       name,
-      folder: raw.folder || "",
       bundleId: raw.bundleId || "",
-      tech: normTech(raw),
-      group: raw.group || "",
+      tech: TECH[raw.tech] ? raw.tech : "Other",
+      icon: raw.icon || "",
       shots,
+      shotCount: raw.shotCount != null ? raw.shotCount : shots.length,
       video,
-      media,
+      hasVideo: !!(video || raw.hasVideo),
+      media: video ? [video, ...shots] : shots,
       showcase,
-      cleanFirst: !storeList.has(shots[0] ? shots[0].no : -1),
-      cover: showcase[0] || null,
+      cover,
       product,
-      order,
-      hue: h % 360,
+      hue: hashStr(name) % 360,
       letter: (name.match(/[A-Za-z0-9\u4e00-\u9fa5]/) || ["A"])[0].toUpperCase(),
-      haystack: `${name} ${raw.folder || ""} ${raw.bundleId || ""} ${product ? `${product.tagline || ""} ${product.category || ""}` : ""}`.toLowerCase(),
-      featured: !!raw.featured,
-      score: (raw.sortWeight || 0) * 4 + (video ? 2 : 0) + (shots.length ? 1 : 0),
     };
   }
+
+  // 作品墙 / 索引的卡片，悬停翻看和预览按 id 取用
+  function rememberCard(raw) {
+    const app = normalize(raw);
+    state.cards.set(app.id, app);
+    return app;
+  }
+
+  async function api(path, params) {
+    const qs = new URLSearchParams(Object.entries(params || {}).filter(([, v]) => v !== "" && v != null && v !== "all")).toString();
+    const res = await fetch(API_ROOT + path + (qs ? `?${qs}` : ""), { cache: "no-cache" });
+    if (!res.ok) throw Object.assign(new Error(`HTTP ${res.status}`), { status: res.status });
+    return res.json();
+  }
+
+  const filterParams = () => ({ media: state.filter, tech: state.tech, sort: state.sort, q: state.query });
 
   /* ---------- icon colour ---------- */
 
@@ -313,7 +312,7 @@
   }
   function iconTone(app) {
     if (toneCache.has(app.id)) return toneCache.get(app.id);
-    const src = state.icons[app.id];
+    const src = app.icon;
     const p = new Promise((resolve) => {
       if (!src) return resolve(null);
       const img = new Image();
@@ -344,6 +343,8 @@
         }
       };
       img.onerror = () => resolve(null);
+      // 跨域读取像素需要 OSS 允许 GET 跨域；未配置时加载失败，退回默认配色
+      if (REMOTE_ASSETS) img.crossOrigin = "anonymous";
       img.src = rawUrl(src);
     });
     toneCache.set(app.id, p);
@@ -359,10 +360,11 @@
      templates
      ================================================================ */
 
+  const skeletonCap = `<span class="skeleton skeleton--icon"></span><div class="skeleton-stack"><i class="skeleton skeleton--line"></i><i class="skeleton skeleton--line" style="width:55%"></i></div>`;
+
   function iconHTML(app) {
-    const src = state.icons[app.id];
     return `<span class="app-icon" style="--h:${app.hue}" data-letter="${esc(app.letter)}">${
-      src ? `<img src="${url(src)}" alt="" loading="lazy" decoding="async" data-role="icon">` : ""
+      app.icon ? `<img src="${url(app.icon)}" alt="" loading="lazy" decoding="async" data-role="icon">` : ""
     }</span>`;
   }
   // 不写 src，由 lazy 观察器进入视口附近时按渲染宽度填充，避免首屏外的图片消耗流量
@@ -392,7 +394,7 @@
         ? `<div class="tile__hud"><div class="tile__segs">${app.showcase.map((_, j) => `<i${j ? "" : ' class="is-on"'}></i>`).join("")}</div><span class="tile__count"><b>01</b>/${pad2(n)}</span></div>`
         : "";
     const tag = app.product && app.product.tagline;
-    const meta = tag || [t.label, app.shots.length ? `${app.shots.length} 张截图` : ""].filter(Boolean).join(" · ");
+    const meta = tag || [t.label, app.shotCount ? `${app.shotCount} 张截图` : ""].filter(Boolean).join(" · ");
     return `<a class="tile" href="${appHref(app)}" data-id="${esc(app.id)}" data-cursor="查看" style="${delay}" data-px="${k}">
       <div class="tile__frame" data-vt-src="${esc(app.id)}">
         ${imgHTML(app.cover, `${app.name} 预览`, ' class="tile__img"')}
@@ -413,7 +415,7 @@
       <span class="row__no">${pad3(i + 1)}</span>
       <span class="row__name">${iconHTML(app)}<span>${esc(app.name)}</span></span>
       <span class="row__tech" style="--dot:${t.color}"><i></i>${esc(t.label)}</span>
-      <span class="row__media">${app.product && app.product.tagline ? esc(app.product.tagline) : app.shots.length ? `${app.shots.length} 张截图` : "暂无截图"}</span>
+      <span class="row__media">${app.product && app.product.tagline ? esc(app.product.tagline) : app.shotCount ? `${app.shotCount} 张截图` : "暂无截图"}</span>
       <span class="row__arrow"><svg><use href="#i-arrow"/></svg></span>
     </a></li>`;
   }
@@ -553,30 +555,30 @@
   let heroCols = [];
   const HERO_SPEED = [0.32, -0.12, 0.48, -0.04, 0.24, -0.28];
 
-  function buildHero(apps) {
-    const rand = rng(daySeed ^ 0x51ed);
-    // 每个项目只取商店图首图；有演示录屏、截图完整的项目视觉完成度最高，优先入选
-    const firsts = apps.filter((a) => a.shots.length && a.cleanFirst);
-    const rank = (a) => (a.video ? 2 : 0) + (a.shots.length >= 5 ? 1 : 0);
-    const pool = [3, 2, 1, 0].flatMap((r) => shuffle(firsts.filter((a) => rank(a) === r), rand));
+  // paths 为后端按每日种子挑好的截图；传 null 时先铺骨架
+  function buildHeroWall(paths) {
     const COLS = 6,
       PER = 4;
     el.heroWall.innerHTML = Array.from({ length: COLS }, (_, c) => {
-      const shots = pool.slice(c * PER, c * PER + PER).map((a) => a.shots[0]);
-      const cells = [...shots, ...shots].map((s, j) => `<div class="hero__shot"${j >= PER ? ' aria-hidden="true"' : ""}>${imgHTML(s)}</div>`).join("");
+      const cells = Array.from({ length: PER * 2 }, (_, j) => {
+        const p = paths && paths[c * PER + (j % PER)];
+        const cls = paths ? "hero__shot" : "hero__shot skeleton";
+        return `<div class="${cls}"${j >= PER ? ' aria-hidden="true"' : ""}>${p ? imgHTML(shotImg(p)) : ""}</div>`;
+      }).join("");
       return `<div class="hero__col"><div class="hero__col-inner" style="--dur:${72 + c * 12}s">${cells}</div></div>`;
     }).join("");
     heroCols = $$(".hero__col", el.heroWall);
-    el.heroCount.closest("h1").setAttribute("aria-label", `${apps.length} 款应用，汇成一座作品馆`);
+  }
+
+  function buildHero(stats) {
+    el.heroCount.closest("h1").setAttribute("aria-label", `${stats.apps} 款应用，汇成一座作品馆`);
     splitHeroText();
 
-    const videos = apps.filter((a) => a.video).length;
-    const shots = apps.reduce((n, a) => n + a.shots.length, 0);
-    const techs = new Set(apps.map((a) => a.tech).filter((t) => t !== "Other")).size;
+    const techs = Object.keys(stats.techs).filter((t) => t !== "Other").length;
     el.heroYear.textContent = new Date().getFullYear();
-    el.heroLead.textContent = `Swift、Objective-C、Flutter 与 React Native，从原生到跨平台。这里收录 ${fmt.format(shots)} 张商店截图与 ${videos} 段真机演示录屏。`;
-    countUp(el.heroCount, apps.length, 1800);
-    $$("dd", el.heroStats).forEach((dd, i) => countUp(dd, [apps.length, videos, shots, techs][i]));
+    el.heroLead.textContent = `Swift、Objective-C、Flutter 与 React Native，从原生到跨平台。这里收录 ${fmt.format(stats.shots)} 张商店截图与 ${stats.videos} 段真机演示录屏。`;
+    countUp(el.heroCount, stats.apps, 1800);
+    $$("dd", el.heroStats).forEach((dd, i) => countUp(dd, [stats.apps, stats.videos, stats.shots, techs][i]));
   }
 
   const splitChars = (text, offset = 0) =>
@@ -616,9 +618,8 @@
      ================================================================ */
 
   const ticker = { x: 0, w: 0, dir: 1, visible: false };
-  function buildTicker(apps) {
-    const videos = apps.filter((a) => a.video).length;
-    const words = ["Swift", "Objective-C", "Flutter", "React Native", `${apps.length} Apps`, `${videos} Demos`];
+  function buildTicker(stats) {
+    const words = ["Swift", "Objective-C", "Flutter", "React Native", `${stats.apps} Apps`, `${stats.videos} Demos`];
     const group = `<div class="ticker__group">${words
       .concat(words)
       .map((w, i) => `<span class="${i % 2 ? "o" : ""}">${esc(w)}</span><span class="star">✦</span>`)
@@ -646,6 +647,16 @@
 
   const spot = { n: 0, active: -1, texts: [], screens: [], floatsA: [], floatsB: [], bgs: [], bars: [], phone: null, screen: null, fa: null, fb: null };
 
+  function spotlightSkeleton() {
+    el.spotText.innerHTML = `<article class="spot is-active spot--skeleton" aria-hidden="true">
+      <p class="skeleton skeleton--line" style="width:9em"></p>
+      <p class="skeleton spot__name skeleton--title"></p>
+      <div class="spot__meta"><span class="skeleton skeleton--icon"></span><div class="skeleton-stack"><i class="skeleton skeleton--line" style="width:16em"></i><i class="skeleton skeleton--line" style="width:10em"></i></div></div>
+      <div class="spot__desc skeleton-stack"><i class="skeleton skeleton--line"></i><i class="skeleton skeleton--line"></i><i class="skeleton skeleton--line" style="width:60%"></i></div>
+    </article>`;
+    el.spotStage.innerHTML = `<div class="phone phone--spot"><div class="phone__screen skeleton"></div></div>`;
+  }
+
   function buildSpotlight(picks) {
     state.spotPicks = picks;
     if (!picks.length) {
@@ -662,7 +673,7 @@
         return `<article class="spot" data-i="${i}">
           <p class="spot__no"><b>${pad2(i + 1)}</b> / ${pad2(picks.length)}${pr && pr.category ? `<span>${esc(pr.category)}</span>` : ""}</p>
           <h3 class="spot__name">${esc(a.name)}</h3>
-          <div class="spot__meta">${iconHTML(a)}<div><strong>${esc(pr && pr.tagline ? pr.tagline : t.full)}</strong><span>${esc(t.label)} · ${a.shots.length} 张商店截图 · 演示录屏</span></div></div>
+          <div class="spot__meta">${iconHTML(a)}<div><strong>${esc(pr && pr.tagline ? pr.tagline : t.full)}</strong><span>${esc(t.label)} · ${a.shotCount} 张商店截图 · 演示录屏</span></div></div>
           <p class="spot__desc">${esc(pr && pr.summary ? pr.summary : `以 ${t.label} ${t.kind}构建。点击播放，直接在手机里观看完整的真机交互录屏。`)}</p>
           <div class="spot__actions">
             <button class="btn btn--primary btn--sm" data-spot-play="${i}"><svg><use href="#i-play"/></svg>播放演示</button>
@@ -782,19 +793,23 @@
      reel
      ================================================================ */
 
-  function buildReel(apps, exclude) {
-    const all = apps.filter((a) => a.video);
-    const list = shuffle(
-      all.filter((a) => !exclude.has(a.id)),
-      rng(daySeed ^ 0x9e3779b9)
-    ).slice(0, REEL_COUNT);
+  function reelSkeleton() {
+    const card = `<div class="reel-card reel-card--skeleton" aria-hidden="true">
+      <div class="phone phone--reel"><div class="phone__screen skeleton"></div></div>
+      <div class="reel-card__cap">${skeletonCap}</div>
+    </div>`;
+    el.reelTrack.innerHTML = card.repeat(6);
+  }
+
+  function buildReel(list, total) {
     if (!list.length) {
       el.reel.hidden = true;
       return;
     }
+    list.forEach((a) => state.reelApps.set(a.id, a));
     el.reelTrack.innerHTML =
       list.map(reelCardHTML).join("") +
-      `<button class="reel-more" id="reelMore" data-cursor="全部"><div><b>${all.length}</b>段演示录屏</div><span><svg><use href="#i-arrow"/></svg></span></button>`;
+      `<button class="reel-more" id="reelMore" data-cursor="全部"><div><b>${total}</b>段演示录屏</div><span><svg><use href="#i-arrow"/></svg></span></button>`;
     byId("reelMore").addEventListener("click", showAllVideos);
     if (finePointer) {
       enableDragScroll(el.reelTrack);
@@ -806,7 +821,7 @@
     let hovered = null,
       timer = 0;
     const start = (card) => {
-      const app = state.byId.get(card.dataset.id);
+      const app = state.reelApps.get(card.dataset.id);
       const v = $("video", card);
       if (!app || !v) return;
       const bar = $(".reel-card__bar i", card);
@@ -915,9 +930,9 @@
 
   function renderTechFilter() {
     el.techFilter.innerHTML =
-      `<button data-tech="all" class="is-active" role="tab">全部<sup>0</sup></button>` +
-      TECH_ORDER.filter((k) => state.apps.some((a) => a.tech === k))
-        .map((k) => `<button data-tech="${k}" role="tab" style="--dot:${TECH[k].color}"><i></i>${esc(TECH[k].label)}<sup>0</sup></button>`)
+      `<button data-tech="all" class="is-active" role="tab">全部<sup>${state.stats.apps}</sup></button>` +
+      TECH_ORDER.filter((k) => state.stats.techs[k])
+        .map((k) => `<button data-tech="${k}" role="tab" style="--dot:${TECH[k].color}"><i></i>${esc(TECH[k].label)}<sup>${state.stats.techs[k]}</sup></button>`)
         .join("");
   }
 
@@ -954,40 +969,39 @@
     } else go();
   }
 
-  function applyFilters(keepPlace) {
-    const q = state.query;
-    let base = state.apps;
-    if (state.filter === "video") base = base.filter((a) => a.video);
-    else if (state.filter === "shots") base = base.filter((a) => a.shots.length);
-    if (q) base = base.filter((a) => a.haystack.includes(q));
-
-    const counts = { all: base.length };
-    base.forEach((a) => (counts[a.tech] = (counts[a.tech] || 0) + 1));
-    $$("button", el.techFilter).forEach((b) => ($("sup", b).textContent = counts[b.dataset.tech] || 0));
-
-    let list = state.tech === "all" ? base : base.filter((a) => a.tech === state.tech);
-    const byOrder = (a, b) => a.order - b.order;
-    const sorters = {
-      featured: (a, b) => b.score - a.score || byOrder(a, b),
-      name: (a, b) => a.name.localeCompare(b.name, "en", { sensitivity: "base" }) || byOrder(a, b),
-      shots: (a, b) => b.media.length - a.media.length || byOrder(a, b),
-    };
-    list = list.slice().sort(sorters[state.sort] || sorters.featured);
-    if (q) {
-      const rank = (a) => (a.name.toLowerCase().startsWith(q) ? 0 : a.name.toLowerCase().includes(q) ? 1 : 2);
-      list.sort((a, b) => rank(a) - rank(b));
+  // 画廊视图按页加载，索引视图需要完整列表来分组和生成字母导航
+  async function applyFilters(keepPlace) {
+    const seq = ++state.listSeq;
+    state.loading = false;
+    state.retryAt = 0;
+    // 切换筛选时接口很快返回就直接替换，稍慢才显示骨架，避免闪烁
+    const slow = setTimeout(() => seq === state.listSeq && listSkeleton(), state.listReady ? 220 : 0);
+    let data;
+    try {
+      const page = state.view === "wall" ? { size: PAGE_SIZE } : { size: INDEX_SIZE, shots: PREVIEW_SHOTS };
+      data = await api("apps", { ...filterParams(), page: 1, ...page });
+    } catch {
+      if (seq === state.listSeq) toast("作品列表加载失败，请稍后重试");
+      return;
+    } finally {
+      clearTimeout(slow);
     }
-    state.list = list;
+    if (seq !== state.listSeq) return;
+    state.listReady = true;
 
-    el.collectionCount.textContent = list.length;
-    el.dockCount.textContent = `${list.length} / ${state.apps.length}`;
+    $$("button", el.techFilter).forEach((b) => ($("sup", b).textContent = data.facets[b.dataset.tech] || 0));
+    state.list = data.items.map(rememberCard);
+    state.total = data.total;
+
+    el.collectionCount.textContent = state.total;
+    el.dockCount.textContent = state.stats ? `${state.total} / ${state.stats.apps}` : String(state.total);
     el.collectionNote.textContent =
       state.view === "wall"
         ? finePointer
           ? "鼠标在卡片上左右滑动，可快速翻看这款应用的全部截图。"
           : "点按卡片进入作品详情，查看全部截图与演示录屏。"
         : "按字母排列的完整索引。悬停任意一行即可预览截图。";
-    el.empty.hidden = list.length > 0;
+    el.empty.hidden = state.total > 0;
     el.wall.hidden = state.view !== "wall";
     el.index.hidden = state.view !== "index";
 
@@ -1023,6 +1037,32 @@
     el.wall.innerHTML = Array.from({ length: wall.n }, () => `<div class="wall__col"></div>`).join("");
     wall.cols = $$(".wall__col", el.wall);
   }
+  // 列表请求未返回时的占位；清空 list 让滚动加载在占位期间不追加旧卡片
+  function listSkeleton() {
+    state.list = [];
+    state.total = 0;
+    state.rendered = 0;
+    el.empty.hidden = true;
+    el.wall.hidden = state.view !== "wall";
+    el.index.hidden = state.view !== "index";
+    if (state.view === "wall") {
+      el.index.innerHTML = "";
+      resetWall();
+      const tile = `<div class="tile tile--skeleton is-in" aria-hidden="true"><div class="tile__frame skeleton"></div><div class="tile__cap">${skeletonCap}</div></div>`;
+      wall.cols.forEach((col) => col.insertAdjacentHTML("beforeend", tile.repeat(2)));
+    } else {
+      el.wall.innerHTML = "";
+      el.index.innerHTML = `<li class="row row--skeleton" aria-hidden="true"><a>
+        <span class="row__no skeleton skeleton--line"></span>
+        <span class="row__name"><i class="skeleton skeleton--line"></i></span>
+        <span class="row__tech skeleton skeleton--line"></span>
+        <span class="row__media skeleton skeleton--line"></span>
+        <span class="row__arrow"></span>
+      </a></li>`.repeat(8);
+      state.alphaOn = false;
+      el.alpha.hidden = true;
+    }
+  }
   function appendTiles(apps, start) {
     apps.forEach((app, k) => {
       let c = 0;
@@ -1035,13 +1075,32 @@
     });
   }
   function fillWall() {
-    if (state.view !== "wall" || state.rendered >= state.list.length) return;
-    if (state.rendered === 0 || el.sentinel.getBoundingClientRect().top < innerHeight + 1600) {
+    if (state.view !== "wall" || state.rendered >= state.total) return;
+    if (state.rendered > 0 && el.sentinel.getBoundingClientRect().top >= innerHeight + 1600) return;
+    if (state.rendered < state.list.length) {
       const next = state.list.slice(state.rendered, state.rendered + PAGE_SIZE);
       appendTiles(next, state.rendered);
       state.rendered += next.length;
       requestAnimationFrame(fillWall);
+    } else loadMore();
+  }
+  async function loadMore() {
+    if (state.loading || Date.now() < state.retryAt) return;
+    const seq = state.listSeq;
+    state.loading = true;
+    let data;
+    try {
+      data = await api("apps", { ...filterParams(), page: Math.floor(state.list.length / PAGE_SIZE) + 1, size: PAGE_SIZE });
+    } catch {
+      state.retryAt = Date.now() + 3000;
     }
+    if (seq !== state.listSeq) return;
+    state.loading = false;
+    if (!data) return;
+    state.list.push(...data.items.map(rememberCard));
+    // 加载期间后台删改了作品时，以实际拿到的数量为准，避免反复请求空页
+    state.total = data.items.length ? data.total : state.list.length;
+    requestAnimationFrame(fillWall);
   }
   function relayoutWall() {
     if (state.view !== "wall" || wallColsFor() === wall.n) return;
@@ -1070,7 +1129,7 @@
 
   let scrub = null;
   function enterScrub(tile) {
-    const app = state.byId.get(tile.dataset.id);
+    const app = state.cards.get(tile.dataset.id);
     const frameEl = $(".tile__frame", tile);
     if (!app || !frameEl) return;
     const img = $(".tile__img", tile);
@@ -1166,7 +1225,7 @@
     } else {
       preview.idx = 0;
       el.preview.innerHTML = imgHTML(app.cover, "");
-      const list = app.showcase.slice(0, 5);
+      const list = app.showcase.slice(0, PREVIEW_SHOTS);
       if (list.length > 1) {
         preview.timer = setInterval(() => {
           preview.idx = (preview.idx + 1) % list.length;
@@ -1187,7 +1246,7 @@
     el.index.addEventListener("pointermove", (e) => {
       const a = e.target.closest(".row a");
       if (!a) return hidePreview();
-      const app = state.byId.get(a.dataset.id);
+      const app = state.cards.get(a.dataset.id);
       if (app) showPreview(app);
     });
     el.index.addEventListener("pointerleave", hidePreview);
@@ -1312,7 +1371,15 @@
 
   function onScrollFrame(y, dy, vh) {
     const max = document.documentElement.scrollHeight - vh;
-    el.progress.style.transform = `scaleX(${max > 0 ? (y / max).toFixed(4) : 0})`;
+    const ratio = max > 0 ? y / max : 0;
+    el.progress.style.transform = `scaleX(${ratio.toFixed(4)})`;
+    // 滚过首屏后出现，外圈随阅读进度描边
+    const showTop = y > vh * 1.2;
+    if (el.toTop.classList.contains("is-shown") !== showTop) {
+      el.toTop.classList.toggle("is-shown", showTop);
+      el.toTop.tabIndex = showTop ? 0 : -1;
+    }
+    el.toTop.style.setProperty("--p", ratio.toFixed(4));
 
     if (y < 160 || dy < -3) el.nav.classList.remove("is-hidden");
     else if (dy > 4) el.nav.classList.add("is-hidden");
@@ -1334,6 +1401,7 @@
     const cr = el.collection.getBoundingClientRect();
     const inCollection = cr.top < vh * 0.7 && cr.bottom > vh * 0.45;
     el.dock.classList.toggle("is-shown", inCollection);
+    el.toTop.classList.toggle("is-raised", inCollection);
     el.alpha.classList.toggle("is-shown", inCollection && state.view === "index" && state.alphaOn);
     if (state.view === "index" && state.alphaOn && inCollection) {
       let cur = "";
@@ -1440,10 +1508,6 @@
       </section>`;
   }
 
-  function detailList() {
-    return state.current && state.list.includes(state.current) ? state.list : state.apps;
-  }
-
   function detailHTML(app) {
     const t = TECH[app.tech];
     const total = app.shots.length;
@@ -1457,10 +1521,9 @@
     const pr = app.product || {};
     const tagline = pr.tagline || `${t.label} ${t.kind} · ${total ? `${total} 张商店截图` : "iOS 应用"}`;
 
-    const list = state.list.includes(app) ? state.list : state.apps;
-    const next = list[(list.indexOf(app) + 1) % list.length];
+    const next = state.ctx && state.ctx.next;
     const nextHTML =
-      next && next !== app
+      next && next.id !== app.id
         ? `<a class="case__next" href="${appHref(next)}" data-replace data-cursor="下一个">
             <div><p class="eyebrow">下一个作品</p><strong>${esc(next.name)}</strong></div>
             <div class="case__next-img">${next.cover ? imgHTML(next.cover, "") : typeArt(next)}</div>
@@ -1493,6 +1556,43 @@
     </article>`;
   }
 
+  const DETAIL_SKELETON = `<article class="case case--skeleton" aria-hidden="true">
+    <header class="case__head">
+      <div class="case__id"><span class="skeleton skeleton--appicon"></span><div class="skeleton-stack"><i class="skeleton skeleton--line" style="width:11em"></i><i class="skeleton skeleton--title"></i></div></div>
+      <div class="case__headside skeleton-stack"><i class="skeleton skeleton--line skeleton--lg"></i><i class="skeleton skeleton--pill"></i></div>
+    </header>
+    <div class="case__grid">
+      <aside class="case__info">
+        <div class="skeleton-stack"><i class="skeleton skeleton--line" style="width:7em"></i>${'<i class="skeleton skeleton--line"></i>'.repeat(4)}<i class="skeleton skeleton--line" style="width:45%"></i></div>
+        <div class="skeleton-stack">${'<i class="skeleton skeleton--block"></i>'.repeat(3)}</div>
+      </aside>
+      <div class="case__media">
+        <div class="case__col"><i class="skeleton skeleton--shot"></i></div>
+        <div class="case__col case__col--b"><i class="skeleton skeleton--shot"></i></div>
+      </div>
+    </div>
+  </article>`;
+
+  // 详情接口较慢时先打开面板显示骨架，数据返回后由 openDetail 交叉淡入正文
+  function showDetailSkeleton() {
+    state.vtSource = null;
+    const wasHidden = el.detail.hidden;
+    if (wasHidden) state.lastFocus = document.activeElement;
+    pauseAll(el.detailScroll);
+    pxForget(el.detailScroll);
+    el.detailScroll.innerHTML = DETAIL_SKELETON;
+    el.detailScroll.scrollTop = 0;
+    el.detailPos.textContent = "";
+    el.detailPrev.disabled = el.detailNext.disabled = true;
+    el.detail.classList.remove("no-anim", "is-closing");
+    el.detail.hidden = false;
+    if (!state.detailLocked) {
+      state.detailLocked = true;
+      lock();
+    }
+    if (wasHidden) requestAnimationFrame(() => $("[data-close]", el.detail).focus({ preventScroll: true }));
+  }
+
   function renderDetail(app) {
     pauseAll(el.detailScroll);
     pxForget(el.detailScroll);
@@ -1507,10 +1607,9 @@
     }
     document.title = `${app.name} · Appspace`;
 
-    const list = detailList();
-    const idx = list.indexOf(app);
-    el.detailPos.textContent = `${pad3(idx + 1)} / ${pad3(list.length)}`;
-    el.detailPrev.disabled = el.detailNext.disabled = list.length < 2;
+    const { index, total } = state.ctx;
+    el.detailPos.textContent = `${pad3(index + 1)} / ${pad3(total)}`;
+    el.detailPrev.disabled = el.detailNext.disabled = total < 2;
 
     const caseEl = $(".case", el.detailScroll);
     caseEl.style.setProperty("--tint", `${app.hue} 60% 55%`);
@@ -1617,6 +1716,7 @@
   }
 
   function requestClose() {
+    state.routeSeq++;
     if (state.detailPushed) {
       history.back();
     } else {
@@ -1626,12 +1726,10 @@
   }
 
   function goRelative(d) {
-    const list = detailList();
-    if (!state.current || list.length < 2) return;
-    const i = list.indexOf(state.current);
-    const next = list[(i + d + list.length) % list.length];
-    history.replaceState(null, "", appHref(next));
-    openDetail(next);
+    const target = state.current && state.ctx && (d < 0 ? state.ctx.prev : state.ctx.next);
+    if (!target) return;
+    history.replaceState(null, "", appHref(target));
+    onRoute(false);
   }
 
   /* ================================================================
@@ -1684,7 +1782,7 @@
      command palette
      ================================================================ */
 
-  const pal = { items: [], active: 0 };
+  const pal = { items: [], active: 0, seq: 0, timer: 0, drawn: 0, enterPending: false };
 
   function effectiveTheme() {
     return document.documentElement.getAttribute("data-theme") === "light" ? "light" : "dark";
@@ -1717,11 +1815,10 @@
         icon: "i-shuffle",
         label: "随机打开一个作品",
         sub: "手气不错",
-        run: () => {
-          const pool = state.apps.filter((a) => a.media.length);
-          const a = pool[Math.floor(Math.random() * pool.length)];
-          if (a) location.hash = appHref(a);
-        },
+        run: () =>
+          api("apps", { sort: "random", media: "any", size: 1 })
+            .then((d) => d.items[0] && (location.hash = appHref(normalize(d.items[0]))))
+            .catch(() => toast("暂时无法获取作品，请稍后重试")),
       },
       { icon: "i-play", label: "前往演示影院", sub: "悬停预览录屏", run: () => el.reel.scrollIntoView({ behavior: "smooth" }) },
       { icon: dark ? "i-sun" : "i-moon", label: dark ? "切换到浅色主题" : "切换到深色主题", sub: "外观", run: toggleTheme },
@@ -1735,26 +1832,52 @@
     return `${esc(name.slice(0, i))}<mark>${esc(name.slice(i, i + q.length))}</mark>${esc(name.slice(i + q.length))}`;
   }
 
+  const appItem = (a) => ({ app: a, run: () => (location.hash = appHref(a)) });
+  const PALETTE_SKELETON =
+    `<div class="palette__group"><i class="skeleton skeleton--line" style="width:5em"></i></div>` +
+    `<div class="palette__item" aria-hidden="true">${skeletonCap}</div>`.repeat(4);
+
   function renderPalette() {
     const raw = el.paletteInput.value.trim();
     const q = raw.toLowerCase();
-    const groups = [];
-    const appItem = (a) => ({ app: a, run: () => (location.hash = appHref(a)) });
+    const seq = ++pal.seq;
+    clearTimeout(pal.timer);
     if (!q) {
-      groups.push({ title: "快捷操作", items: commands() });
+      const groups = [{ title: "快捷操作", items: commands() }];
       if (state.spotPicks.length) groups.push({ title: "今日精选", items: state.spotPicks.map(appItem) });
-    } else {
-      const rank = (a) => (a.name.toLowerCase().startsWith(q) ? 0 : a.name.toLowerCase().includes(q) ? 1 : 2);
-      const hits = state.apps.filter((a) => a.haystack.includes(q));
-      const apps = hits.sort((a, b) => rank(a) - rank(b) || b.score - a.score).slice(0, 40);
-      if (apps.length) groups.push({ title: `作品 · ${hits.length}`, items: apps.map(appItem) });
+      return drawPalette(groups, q, seq);
+    }
+    pal.timer = setTimeout(async () => {
+      const slow = setTimeout(() => {
+        if (seq === pal.seq) el.paletteResults.innerHTML = PALETTE_SKELETON;
+      }, 150);
+      let res = null;
+      try {
+        res = await api("search", { q: raw });
+      } catch {}
+      clearTimeout(slow);
+      if (seq !== pal.seq) return;
+      const groups = [];
+      if (res && res.items.length) groups.push({ title: `作品 · ${res.total}`, items: res.items.map(normalize).map(appItem) });
       const cmds = commands().filter((c) => c.label.toLowerCase().includes(q));
       groups.push({
         title: "操作",
-        items: [{ icon: "i-filter", label: `在作品墙中筛选“${raw}”`, sub: `${hits.length} 个结果`, run: () => (setQuery(raw), goCollection()) }, ...cmds],
+        items: [
+          {
+            icon: "i-filter",
+            label: `在作品墙中筛选“${raw}”`,
+            sub: res ? `${res.total} 个结果` : "搜索服务暂不可用",
+            run: () => (setQuery(raw), goCollection()),
+          },
+          ...cmds,
+        ],
       });
-    }
+      drawPalette(groups, q, seq);
+    }, 120);
+  }
 
+  function drawPalette(groups, q, seq) {
+    pal.drawn = seq;
     pal.items = [];
     let html = "";
     groups.forEach((g) => {
@@ -1767,7 +1890,7 @@
           const t = TECH[a.tech];
           html += `<div class="palette__item" role="option" data-k="${k}">${iconHTML(a)}<div><strong>${highlight(a.name, q)}</strong><span>${esc(
             t.label
-          )} · ${a.shots.length} 张截图${a.video ? " · 含演示视频" : ""}</span></div><kbd>↵</kbd></div>`;
+          )} · ${a.shotCount} 张截图${a.hasVideo ? " · 含演示视频" : ""}</span></div><kbd>↵</kbd></div>`;
         } else {
           html += `<div class="palette__item" role="option" data-k="${k}"><span class="palette__item-icon"><svg><use href="#${it.icon}"/></svg></span><div><strong>${esc(
             it.label
@@ -1777,6 +1900,10 @@
     });
     el.paletteResults.innerHTML = html || `<div class="palette__none">没有匹配的结果</div>`;
     setPaletteActive(0);
+    if (pal.enterPending) {
+      pal.enterPending = false;
+      runPalette(0);
+    }
   }
 
   function setPaletteActive(k) {
@@ -1805,6 +1932,9 @@
   function closePalette() {
     if (el.palette.hidden) return;
     el.palette.hidden = true;
+    clearTimeout(pal.timer);
+    pal.seq++;
+    pal.enterPending = false;
     unlock();
   }
 
@@ -1816,17 +1946,55 @@
     const m = /^#\/app\/(.+)$/.exec(location.hash);
     return m ? decodeURIComponent(m[1]) : null;
   }
-  function onRoute(fromEvent) {
+  // 详情的上一个 / 下一个跟随作品墙当前的筛选与排序，所以缓存按筛选条件区分
+  async function onRoute(fromEvent) {
     const id = routeId();
-    const app = id && state.byId.get(id);
-    if (app) {
-      if (fromEvent && el.detail.hidden) state.detailPushed = true;
-      openDetail(app);
-    } else {
+    const seq = ++state.routeSeq;
+    if (!id) {
       closeLightbox();
       closeDetail();
       state.detailPushed = false;
+      return;
     }
+    const pushed = fromEvent && el.detail.hidden;
+    const params = filterParams();
+    const key = `${id}\n${JSON.stringify(params)}`;
+    let data = state.details.get(key);
+    if (!data) {
+      let skeleton = false;
+      const slow = setTimeout(() => {
+        if (seq !== state.routeSeq) return;
+        if (pushed) state.detailPushed = true;
+        skeleton = true;
+        showDetailSkeleton();
+      }, 180);
+      try {
+        data = await api(`apps/${encodeURIComponent(id)}`, params);
+      } catch (err) {
+        if (seq !== state.routeSeq) return;
+        toast(err.status === 404 ? "作品不存在或已下架" : "作品详情加载失败，请稍后重试");
+        if (state.current && !el.detail.hidden) {
+          history.replaceState(null, "", appHref(state.current));
+          if (skeleton) renderDetail(state.current);
+        } else {
+          history.replaceState(null, "", location.pathname + location.search);
+          closeDetail();
+        }
+        return;
+      } finally {
+        clearTimeout(slow);
+      }
+      state.details.set(key, data);
+    }
+    if (seq !== state.routeSeq) return;
+    if (pushed) state.detailPushed = true;
+    state.ctx = {
+      index: data.index,
+      total: data.total,
+      prev: data.prev && normalize(data.prev),
+      next: data.next && normalize(data.next),
+    };
+    openDetail(normalize(data.item));
   }
 
   /* ================================================================
@@ -1884,6 +2052,7 @@
       scrollTo({ top: 0, behavior: "smooth" });
     });
     el.themeToggle.addEventListener("click", toggleTheme);
+    el.toTop.addEventListener("click", () => scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" }));
     el.openPalette.addEventListener("click", openPalette);
     el.dockSearch.addEventListener("click", openPalette);
     el.dockQuery.addEventListener("click", () => setQuery(""));
@@ -1970,7 +2139,9 @@
         setPaletteActive(pal.active - 1);
       } else if (e.key === "Enter") {
         e.preventDefault();
-        runPalette(pal.active);
+        // 搜索结果还没返回时，等结果出来再执行第一项
+        if (pal.drawn !== pal.seq) pal.enterPending = true;
+        else runPalette(pal.active);
       } else if (e.key === "Escape") {
         e.preventDefault();
         closePalette();
@@ -2023,62 +2194,55 @@
      boot
      ================================================================ */
 
-  async function loadJSON(path, optional) {
-    try {
-      const res = await fetch(path, { cache: "no-cache" });
-      if (!res.ok) throw new Error(String(res.status));
-      return await res.json();
-    } catch (err) {
-      if (optional) return null;
-      throw err;
-    }
-  }
-
   async function boot() {
     syncThemeIcon();
     bindEvents();
     requestAnimationFrame(loop);
+    // 链接直达详情时不必等首页区块
+    if (routeId()) onRoute(false);
 
-    let data, icons;
+    // 先铺骨架；首屏只请求统计和大图墙，其余区块滚动到附近时再请求
+    buildHeroWall(null);
+    spotlightSkeleton();
+    reelSkeleton();
+    listSkeleton();
+    api("home/wall")
+      .then((d) => buildHeroWall(d.items))
+      .catch(() => buildHeroWall([]));
+
+    let stats;
     try {
-      [data, icons] = await Promise.all([loadJSON(API_URL).catch(() => loadJSON(DATA_URL)), loadJSON(ICON_MANIFEST_URL, true)]);
+      stats = await api("stats");
     } catch (err) {
       el.empty.hidden = false;
       $("h3", el.empty).textContent = "无法读取作品数据";
-      $("p:not(.empty__mark)", el.empty).innerHTML =
-        location.protocol === "file:"
-          ? "浏览器禁止直接从本地文件读取 JSON，请在项目根目录运行 <code>node web/scripts/serve.js</code> 后访问 <code>http://localhost:3000/</code>。"
-          : `请确认 ${esc(DATA_URL)} 可以访问（${esc(err.message)}）。`;
+      $("p:not(.empty__mark)", el.empty).innerHTML = `后端接口 <code>${esc(API_ROOT)}</code> 暂不可用（${esc(err.message)}）。本地调试请在项目根目录运行 <code>node server/index.js</code> 后访问 <code>http://localhost:3001/</code>。`;
       el.resetFilters.hidden = true;
       el.collection.scrollIntoView();
       return;
     }
 
-    state.icons = icons || {};
-    state.apps = (data.items || []).map(normalize);
-    state.apps.forEach((a) => state.byId.set(a.id, a));
-
-    buildHero(state.apps);
-    buildTicker(state.apps);
-
-    const rand = rng(daySeed);
-    const candidates = state.apps.filter((a) => a.video && a.showcase.length >= 3);
-    const withIcon = candidates.filter((a) => state.icons[a.id]);
-    const pinned = candidates.filter((a) => a.featured);
-    const pool = (withIcon.length >= SPOT_COUNT ? withIcon : candidates).filter((a) => !a.featured);
-    const picks = [...pinned, ...shuffle(pool, rand)].slice(0, SPOT_COUNT);
-    buildSpotlight(picks);
-    buildReel(state.apps, new Set(picks.map((a) => a.id)));
-
+    state.stats = stats;
+    buildHero(stats);
+    buildTicker(stats);
     renderTechFilter();
-    applyFilters(false);
 
-    if (data.generatedAt) {
-      const d = new Date(data.generatedAt);
-      el.footerMeta.textContent = `数据更新于 ${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} · 共 ${state.apps.length} 款作品`;
-    }
+    // 区块接口失败时只隐藏该区块
+    whenNear(el.spotlight, "0px", () =>
+      api("home/spotlight")
+        .then((d) => buildSpotlight(d.items.map(normalize)))
+        .catch(() => buildSpotlight([]))
+    );
+    whenNear(el.reel, "0px 0px 40% 0px", () =>
+      api("home/reel")
+        .then((d) => buildReel(d.items.map(normalize), d.total))
+        .catch(() => buildReel([], 0))
+    );
+    whenNear(el.collection, "0px 0px 40% 0px", () => state.listSeq || applyFilters(false));
 
-    onRoute(false);
+    const d = new Date(stats.generatedAt);
+    el.footerMeta.textContent = `数据更新于 ${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} · 共 ${stats.apps} 款作品`;
+
     frame.dirty = true;
   }
 

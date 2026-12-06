@@ -1,0 +1,17 @@
+{
+  "name": "appspace-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Appspace 后端（SQLite API）与后台管理页面",
+  "main": "index.js",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "start:prod": "node -e \"process.env.NODE_ENV='production';require('./index.js')\"",
+    "import": "node import.js",
+    "import:overwrite": "node import.js --overwrite",
+    "upload:resources": "node upload-resources.js"
+  }
+}

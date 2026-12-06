@@ -9,15 +9,18 @@ server {
     gzip on;
     gzip_types text/css application/javascript application/json image/svg+xml;
 
-    # 只转发公开数据接口；后端不可用时返回 502，页面会改读 /cloned-ios-apps.json
-    location = /api/apps {
+    # 只转发前台公开接口（统计、首页区块、作品列表与详情、搜索）；登录和管理接口不经前台暴露
+    location ~ ^/api/(?:stats|home/[a-z]+|apps(?:/[^/]+)?|search)$ {
         proxy_pass ${API_UPSTREAM};
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $scheme;
         proxy_connect_timeout 3s;
+        limit_except GET {
+            deny all;
+        }
     }
-    location ^~ /api/ {
+    location /api/ {
         return 404;
     }
 
