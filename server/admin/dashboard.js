@@ -24,7 +24,10 @@
   const screening = document.getElementById("screening");
   const player = screening.querySelector("video");
   let program = [];
+  let wallImages = [];
   document.getElementById("dashboard").addEventListener("click", (event) => {
+    const shot = event.target.closest("[data-wall-shot]");
+    if (shot) return window.Admin.openGallery(wallImages, Number(shot.dataset.wallShot), shot);
     const button = event.target.closest("[data-play]");
     if (!button) return;
     const app = program[Number(button.dataset.play)];
@@ -59,7 +62,8 @@
       const d = await api("GET", "/admin/dashboard");
       const stats = d.stats;
       document.getElementById("overviewNote").textContent = `全库 ${number(d.total)} 款作品，${number(d.total - stats.apps)} 款已下架。`;
-      const gallery = d.wall.map((a) => `<a href="${library(a)}" title="${esc(a.name)}" aria-label="编辑 ${esc(a.name)}">${photo(a.cover)}</a>`).join("");
+      wallImages = d.wall.map((a) => ({ title: a.name, path: a.cover, href: library(a) }));
+      const gallery = wallImages.map((item, i) => `<button type="button" data-wall-shot="${i}" title="${esc(item.title)}" aria-label="全屏查看 ${esc(item.title)}">${photo(item.path)}</button>`).join("");
       program = d.reel;
       const films = program.map((a, i) => `<button type="button" class="film" data-play="${i}" aria-label="预览 ${esc(a.name)} 录屏">
         <span class="film-cover">${photo(a.poster || a.icon)}<i aria-hidden="true">▶</i></span>

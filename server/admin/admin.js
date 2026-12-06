@@ -23,7 +23,7 @@
 
   const $ = (s, r = document) => r.querySelector(s);
   const byId = (id) => document.getElementById(id);
-  const { esc, api, imagePath } = window.Admin;
+  const { esc, api, imagePath, icon } = window.Admin;
   const pad2 = (n) => String(n).padStart(2, "0");
   const fmtTime = (iso) => {
     const d = new Date(iso);
@@ -157,20 +157,46 @@
 
   /* ---------- 编辑抽屉 ---------- */
 
+  const tabs = Array.from(el.form.querySelectorAll('[role="tab"]'));
+  function selectTab(tab) {
+    for (const button of tabs) {
+      const selected = button === tab;
+      button.setAttribute("aria-selected", String(selected));
+      button.tabIndex = selected ? 0 : -1;
+      byId(button.getAttribute("aria-controls")).hidden = !selected;
+    }
+    $(".drawer__body", el.form).scrollTop = 0;
+  }
+  tabs.forEach((tab, index) => {
+    tab.addEventListener("click", () => selectTab(tab));
+    tab.addEventListener("keydown", (event) => {
+      const positions = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: tabs.length - 1 };
+      if (!Object.hasOwn(positions, event.key)) return;
+      event.preventDefault();
+      const next = tabs[(positions[event.key] + tabs.length) % tabs.length];
+      selectTab(next);
+      next.focus();
+    });
+  });
+  el.form.addEventListener("invalid", (event) => {
+    const panel = event.target.closest('[role="tabpanel"]');
+    if (panel?.hidden) selectTab(byId(panel.getAttribute("aria-labelledby")));
+  }, true);
+
   function renderShots() {
-    const n = state.shots.length;
-    el.shotCount.textContent = n ? `${n} 张，前台按文件名末尾的序号排序` : "";
-    el.shots.innerHTML = state.shots
-      .map(
-        (p, i) => `<figure class="shot" title="${esc(p)}">
-          <img src="${esc(imagePath(p))}" alt="" loading="lazy" />
-          <div class="shot__bar">
-            <span class="muted">${esc(p.split("/").pop())}</span>
-            <button type="button" data-shot-del data-i="${i}" aria-label="删除">✕</button>
-          </div>
-        </figure>`
-      )
-      .join("");
+    el.shotCount.textContent = state.shots.length + " 张";
+    el.shots.innerHTML = state.shots.map((path, i) => {
+      const file = path.split(/[?#]/)[0].split("/").pop();
+      return `<figure class="shot">
+        <button type="button" class="shot__open" data-shot-open="${i}" aria-label="全屏查看第 ${i + 1} 张截图">
+          <img src="${esc(imagePath(path))}" alt="" loading="${i < 8 ? "eager" : "lazy"}" draggable="false">
+          <span class="shot__expand">${icon("expand")}</span>
+        </button>
+        <figcaption class="shot__bar"><span title="${esc(file)}">${esc(file)}</span>
+          <button type="button" data-shot-del data-i="${i}" title="移除此图" aria-label="移除第 ${i + 1} 张截图">${icon("trash")}</button>
+        </figcaption>
+      </figure>`;
+    }).join("");
   }
 
   async function openDrawer(id) {
@@ -197,20 +223,23 @@
     (p.features || []).forEach((feature) => addEntry("features", feature));
     (p.scenarios || []).forEach((scenario) => addEntry("scenarios", scenario));
     syncCinema();
-    el.formTitle.textContent = id ? `编辑 · ${app.name}` : "新建作品";
+    el.formTitle.textContent = id ? app.name : "新建作品";
+    byId("editorMark").innerHTML = icon("apps");
     el.del.hidden = !id;
     el.formErr.textContent = "";
     el.shotAdd.value = "";
+    f.storeListShots.closest("details").open = false;
     el.uploadStatus.hidden = true;
     el.uploadStatus.textContent = "";
     renderShots();
-    el.drawer.hidden = false;
-    $(".drawer__body", el.form).scrollTop = 0;
-    f.name.focus();
+    const initialTab = byId(id ? "tab-media" : "tab-basic");
+    selectTab(initialTab);
+    if (!el.drawer.open) el.drawer.showModal();
+    (id ? initialTab : f.name).focus({ preventScroll: true });
   }
 
   function closeDrawer() {
-    el.drawer.hidden = true;
+    el.drawer.close();
     state.editing = null;
   }
 
@@ -257,7 +286,11 @@
     for (const row of byId("features").children) {
       const title = row.querySelector("input").value.trim();
       const desc = row.querySelector("textarea").value.trim();
-      if (desc && !title) throw new Error("请为已填写描述的功能补充名称");
+      if (desc && !title) {
+        selectTab(byId("tab-product"));
+        row.querySelector("input").focus();
+        throw new Error("请为已填写描述的功能补充名称");
+      }
       if (title) features.push({ title, desc });
     }
     if (features.length) product.features = features;
@@ -267,7 +300,12 @@
       .split(/[,，\s]+/)
       .filter(Boolean)
       .map(Number);
-    if (listShots.some((n) => !Number.isInteger(n) || n <= 0)) throw new Error("商店列表图序号只能填正整数");
+    if (listShots.some((n) => !Number.isInteger(n) || n <= 0)) {
+      selectTab(byId("tab-media"));
+      f.storeListShots.closest("details").open = true;
+      f.storeListShots.focus();
+      throw new Error("价目页截图序号只能填正整数");
+    }
     return {
       ...state.editing,
       name: f.name.value,
@@ -468,13 +506,18 @@
   el.form.addEventListener("submit", save);
   el.del.addEventListener("click", remove);
   el.drawer.addEventListener("click", (e) => {
-    if (e.target.closest("[data-close]")) closeDrawer();
+    if (e.target === el.drawer || e.target.closest("[data-close]")) closeDrawer();
   });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !el.drawer.hidden) closeDrawer();
-  });
+  el.drawer.addEventListener("close", () => { state.editing = null; });
 
   el.shots.addEventListener("click", (e) => {
+    const open = e.target.closest("[data-shot-open]");
+    if (open) {
+      const title = el.form.elements.name.value.trim() || "新建作品";
+      const images = state.shots.map((path) => ({ path, title }));
+      window.Admin.openGallery(images, Number(open.dataset.shotOpen), open);
+      return;
+    }
     const b = e.target.closest("button[data-shot-del]");
     if (!b) return;
     state.shots.splice(Number(b.dataset.i), 1);

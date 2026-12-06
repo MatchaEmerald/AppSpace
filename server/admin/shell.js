@@ -10,6 +10,11 @@
     reel: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
     image: '<rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="8" cy="8" r="1.4"/><path d="m4 17 5-5 4 4 3-3 5 5"/>',
     stack: '<path d="m12 3 10 5-10 5L2 8zM3 12l9 5 9-5M3 16l9 5 9-5"/>',
+    expand: '<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/>',
+    trash: '<path d="M4 7h16m-12 0 1 13h6l1-13M9 7V4h6v3"/>',
+    left: '<path d="m14 5-7 7 7 7"/>',
+    right: '<path d="m10 5 7 7-7 7"/>',
+    close: '<path d="m6 6 12 12M18 6 6 18"/>',
     logout: '<path d="M10 4H4v16h6m5-12 4 4-4 4m-7-4h11"/>',
   };
   const icon = (name) => `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${paths[name]}</svg>`;
@@ -41,8 +46,8 @@
     localStorage.setItem("appspace-admin-font", event.target.value);
   };
   function loginView() {
-    for (const id of ["sidebar", "app", "drawer", "loadError"]) if (byId(id)) byId(id).hidden = true;
-    document.querySelector("dialog[open]")?.close();
+    for (const id of ["sidebar", "app", "loadError"]) if (byId(id)) byId(id).hidden = true;
+    Array.from(document.querySelectorAll("dialog[open]")).reverse().forEach((dialog) => dialog.close());
     byId("login").hidden = false;
     byId("loginForm").elements.password.focus();
   }
@@ -110,7 +115,7 @@
   }
   document.addEventListener("error", (event) => {
     const img = event.target;
-    if (!(img instanceof HTMLImageElement)) return;
+    if (!(img instanceof HTMLImageElement) || img.hasAttribute("data-gallery-main")) return;
     const path = img.getAttribute("src");
     if (path?.startsWith("/resources/")) img.src = "https://appspace-assets.oss-cn-beijing.aliyuncs.com" + path;
     else if (img.parentElement?.classList.contains("thumb")) img.hidden = true;
