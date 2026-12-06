@@ -20,9 +20,9 @@ else
   fail "未找到 docker-compose 或 docker compose，安装方法见 frontend/README.md"
 fi
 
-step "拉取最新代码：$REPO_DIR"
 cd "$REPO_DIR"
-git pull --ff-only || fail "git pull 失败（本地可能有未提交的改动或分叉），请手动处理后重试"
+step "正在通过 HTTP/1.1 拉取前端最新代码（$REPO_DIR）…"
+git -c http.version=HTTP/1.1 pull --ff-only || fail "拉取失败，请根据上方 Git 错误处理后重试"
 git log -1 --format='当前版本：%h %s（%cr）'
 
 step "重建并重启前端容器"

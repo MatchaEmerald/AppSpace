@@ -17,7 +17,8 @@ else
 fi
 
 cd "$repo"
-git pull --ff-only
+printf '正在通过 HTTP/1.1 拉取后端最新代码（%s）…\n' "$repo"
+git -c http.version=HTTP/1.1 pull --ff-only
 git log -1 --format='当前版本：%h %s（%cr）'
 [[ -f cloned-ios-apps.json ]] || fail "缺少初始数据文件 $repo/cloned-ios-apps.json"
 mkdir -p data resources
