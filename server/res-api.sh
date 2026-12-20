@@ -64,7 +64,7 @@ if [[ $code != 200 ]]; then
   fail "$local_url 未就绪（HTTP $code）"
 fi
 printf '本机后端已就绪：%s 返回 HTTP 200。\n' "$local_url"
-public_url=${API_CHECK_URL:-https://lpbadmin.hukess.top/api/stats}
+public_url=${API_CHECK_URL:-https://appservice.lpbing.top/api/stats}
 code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' "$public_url" || true)
 if [[ $code == 200 ]]; then
   printf '公网接口已就绪：%s 返回 HTTP 200。\n' "$public_url"

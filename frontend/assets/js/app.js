@@ -20,7 +20,7 @@
   const localOrigin = location.protocol === "file:" ? "http://127.0.0.1:3001" : `${location.protocol}//${location.hostname}:3001`;
   const apiOrigin = isLocalHost(location.hostname.replace(/\.$/, ""))
     ? window.APPSPACE_CONFIG?.localApiOrigin || localOrigin
-    : "https://lpbadmin.hukess.top";
+    : "https://appservice.lpbing.top";
   const API_ROOT = new URL("/api/", apiOrigin).href;
 
   const PAGE_SIZE = 20;

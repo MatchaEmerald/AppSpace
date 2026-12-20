@@ -101,8 +101,8 @@ type -a res-start
 
 1. 在后端宿主机运行 `res-api`。脚本会创建后端容器，将仓库的 `data/` 挂载到 `/app/data`。SQLite 使用 `data/appspace.db`，新库会从 `cloned-ios-apps.json` 初始化一次。重建会保留项目编辑、排序以及主动清空的作品库。
 2. 后台登录密码取自仓库根目录的 `.env`。首次部署如果缺少这个文件，脚本会创建仅部署账号可读写的文件并生成随机 `ADMIN_PASSWORD`。已有配置原样沿用，请确认其中已设置 `ADMIN_PASSWORD`。OSS 上传密钥可按 `.env.example` 补充。修改配置后再运行 `res-api` 生效。
-3. 将 `lpbadmin.hukess.top` 的 `/` 反向代理到后端。若 Nginx 在同一宿主机上运行，默认上游为 `http://127.0.0.1:3001`，转发 `Host` 和 `X-Forwarded-Proto`。若 Nginx 在容器或其他主机上，使用它能够访问的后端宿主机地址。
-4. 确认 `https://lpbadmin.hukess.top/api/stats` 返回作品统计 JSON，并可访问 `https://lpbadmin.hukess.top/admin/`。然后在前端宿主机运行 `res-web`，更新线上前端的接口地址。以后按改动范围运行对应命令即可。
+3. 将 `appservice.lpbing.top` 的 `/` 反向代理到后端。若 Nginx 在同一宿主机上运行，默认上游为 `http://127.0.0.1:3001`，转发 `Host` 和 `X-Forwarded-Proto`。若 Nginx 在容器或其他主机上，使用它能够访问的后端宿主机地址。
+4. 确认 `https://appservice.lpbing.top/api/stats` 返回作品统计 JSON，并可访问 `https://appservice.lpbing.top/admin/`。然后在前端宿主机运行 `res-web`，更新线上前端的接口地址。以后按改动范围运行对应命令即可。
 
 #### 后端构建时无法拉取 Node 基础镜像
 
@@ -160,9 +160,9 @@ docker run -d --name appspace-frontend -p 3000:3000 `
 | Node 本地联调，例如 `http://192.168.1.20:3001/` | 当前主机和端口的 `/api/`，手机访问时也使用电脑的局域网地址 |
 | 本地 Docker，例如 `http://localhost:3000/` | 同源 `/api/`，容器内的 nginx 转发到 `API_UPSTREAM`，默认目标为 `http://host.docker.internal:3001` |
 | 单独运行静态开发服务器，例如 `http://192.168.1.20:5173/` | 同一主机的 3001 端口；后端在另一台机器或端口时，可在 `assets/js/config.js` 的配置对象中指定 `localApiOrigin` |
-| 正式站点 | 直接请求 `https://lpbadmin.hukess.top/api/` |
+| 正式站点 | 直接请求 `https://appservice.lpbing.top/api/` |
 
-本地地址包括 localhost、局域网 IP 和 `.local` 主机名。后端允许浏览器跨域读取下列公开 GET 接口，前台请求不携带登录 Cookie。后台页面与管理接口由同一服务提供，正式入口是 `https://lpbadmin.hukess.top/admin/`，本地入口是 `http://localhost:3001/admin/`。
+本地地址包括 localhost、局域网 IP 和 `.local` 主机名。后端允许浏览器跨域读取下列公开 GET 接口，前台请求不携带登录 Cookie。后台页面与管理接口由同一服务提供，正式入口是 `https://appservice.lpbing.top/admin/`，本地入口是 `http://localhost:3001/admin/`。
 
 | 页面区块 | 接口 | 请求时机 | 返回 |
 |---|---|---|---|
@@ -197,7 +197,7 @@ docker run -d --name appspace-frontend -p 3000:3000 `
 
 ## 常见问题
 
-- **正式页面提示无法读取作品数据**：检查 `https://lpbadmin.hukess.top/api/stats` 是否返回 JSON，以及响应是否包含 `Access-Control-Allow-Origin: *`。若返回 502，检查该域名的反向代理目标和 Node 服务。`res-api` 会在本机接口就绪后检查这个正式接口，可通过 `API_CHECK_URL` 覆盖检查地址。
+- **正式页面提示无法读取作品数据**：检查 `https://appservice.lpbing.top/api/stats` 是否返回 JSON，以及响应是否包含 `Access-Control-Allow-Origin: *`。若返回 502，检查该域名的反向代理目标和 Node 服务。`res-api` 会在本机接口就绪后检查这个正式接口，可通过 `API_CHECK_URL` 覆盖检查地址。
 - **图片或视频 404**：确认 `resources/` 已正确挂载，可执行 `docker exec appspace-frontend ls /usr/share/nginx/html/resources` 检查。
 - **本地 Docker 读取不到作品**：执行 `curl -i http://localhost:3000/api/stats`，若返回 502，检查后端是否已启动以及容器是否能连接 `API_UPSTREAM`。
 - **Windows 上挂载很慢或看不到文件**：在 Docker Desktop 的 Settings → Resources → File sharing 中允许访问项目所在磁盘。
