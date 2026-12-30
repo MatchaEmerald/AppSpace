@@ -50,8 +50,6 @@
     del: byId("del"),
     shots: byId("shots"),
     shotCount: byId("shotCount"),
-    shotAdd: byId("shotAdd"),
-    shotAddBtn: byId("shotAddBtn"),
     shotFile: byId("shotFile"),
     videoFile: byId("videoFile"),
     uploadStatus: byId("uploadStatus"),
@@ -88,6 +86,7 @@
       if (q && !`${a.projectId} ${a.name} ${a.folder} ${a.bundleId} ${a.tagline}`.toLowerCase().includes(q)) return false;
       if (tech && (TECH[a.tech] ? a.tech : "Other") !== tech) return false;
       if (media === "video" && !a.hasVideo) return false;
+      if (media === "noVideo" && a.hasVideo) return false;
       if (media === "shots" && !a.shots) return false;
       if (media === "none" && a.shots) return false;
       if (status === "on" && !a.visible) return false;
@@ -96,6 +95,8 @@
       return true;
     });
     byId("clearFilters").hidden = !(q || tech || media || status);
+    const allowed = new Set(state.list.map((app) => app.id));
+    for (const id of state.selected) if (!allowed.has(id)) state.selected.delete(id);
     if (resetPage) state.page = 0;
     state.page = Math.min(state.page, Math.max(0, Math.ceil(state.list.length / PAGE_SIZE) - 1));
     render();
@@ -109,8 +110,10 @@
   function rowHTML(a) {
     const tech = TECH[a.tech] ? a.tech : "Other";
     return `<tr data-id="${a.id}" class="${a.visible ? "" : "is-off"}">
-      <td><input type="checkbox" data-check ${state.selected.has(a.id) ? "checked" : ""} aria-label="选择" /></td>
-      <td><button type="button" class="name" data-edit><b>${esc(a.name)}</b><span><code>${esc(a.projectId)}</code>${a.tagline ? ` · ${esc(a.tagline)}` : ""}</span></button></td>
+      <td><input type="checkbox" data-check ${state.selected.has(a.id) ? "checked" : ""} aria-label="选择 ${esc(a.name)}" /></td>
+      <td><button type="button" class="name" data-edit>
+        <span class="thumb">${esc(a.name.slice(0,1))}${a.icon ? `<img src="${esc(imagePath(a.icon))}" loading="lazy" alt="">` : ""}</span>
+        <b>${esc(a.name)}</b><span><code>${esc(a.projectId)}</code>${a.tagline ? ` · ${esc(a.tagline)}` : ""}</span></button></td>
       <td><span class="tag tag--${tech}">${TECH[tech]}</span></td>
       <td class="muted">${a.shots} 图${a.hasVideo ? " · 视频" : ""}</td>
       <td class="c-num"><button class="rank-btn" data-move title="调整全库名次" aria-label="调整 ${esc(a.name)} 的全库名次">#${a.rank} ↕</button></td>
@@ -128,25 +131,48 @@
 
     const rows = pageRows();
     el.rows.innerHTML = rows.length ? rows.map(rowHTML).join("") : `<tr><td colspan="9" class="empty">没有匹配的作品</td></tr>`;
-    el.checkAll.checked = rows.length > 0 && rows.every((a) => state.selected.has(a.id));
+    const query = new URLSearchParams();
+    for (const [key, field] of Object.entries({ q: el.q, media: el.fMedia, tech: el.fTech, status: el.fStatus })) {
+      if (field.value) query.set(key, field.value);
+    }
+    if (state.page) query.set("page", String(state.page + 1));
+    const path = location.pathname + (query.size ? "?" + query : "");
+    if (location.pathname + location.search !== path) history.replaceState(null, "", path);
+    byId("resultCount").textContent = byId("clearFilters").hidden ? "" : "找到 " + state.list.length + " 款";
 
     const pages = Math.max(1, Math.ceil(state.list.length / PAGE_SIZE));
     el.pager.innerHTML = `<span class="muted">共 ${state.list.length} 条 · 第 ${state.page + 1} / ${pages} 页</span>
       <button class="btn btn--sm" type="button" data-page="-1" ${state.page === 0 ? "disabled" : ""}>上一页</button>
       <button class="btn btn--sm" type="button" data-page="1" ${state.page >= pages - 1 ? "disabled" : ""}>下一页</button>`;
 
+    updateSelection();
+  }
+
+  function updateSelection() {
+    const rows = pageRows();
+    const checked = rows.filter(a => state.selected.has(a.id)).length;
+    el.checkAll.disabled = !rows.length;
+    el.checkAll.checked = rows.length > 0 && checked === rows.length;
+    el.checkAll.indeterminate = checked > 0 && checked < rows.length;
+    for (const checkbox of el.rows.querySelectorAll("[data-check]")) {
+      checkbox.checked = state.selected.has(Number(checkbox.closest("tr").dataset.id));
+    }
+    byId("selectFiltered").textContent = `全选结果（${state.list.length}）`;
+    byId("selectFiltered").hidden = state.selected.size >= state.list.length;
     el.batch.querySelector('[data-batch="inReel"][data-value="1"]').disabled =
       !state.apps.some((a) => state.selected.has(a.id) && a.hasVideo && !a.inReel);
     el.batch.hidden = state.selected.size === 0;
-    el.batchCount.textContent = `已选 ${state.selected.size} 项`;
+    const extra = state.selected.size - checked;
+    el.batchCount.textContent = `已选 ${state.selected.size} 款` + (extra ? ` · 其他页 ${extra} 款` : "");
   }
 
-  async function setFlags(ids, flags) {
+  async function setFlags(ids, flags, batch = false) {
     try {
       const eligible = flags.inReel ? new Set(state.apps.filter((a) => a.hasVideo).map((a) => a.id)) : null;
       const targets = eligible ? ids.filter((id) => eligible.has(id)) : ids;
       if (!targets.length) return toast("请选择有录屏的作品");
       const result = await api("POST", "/admin/apps/batch", { ids: targets, ...flags });
+      if (batch) state.selected.clear();
       await load();
       toast(`已更新 ${result.changed} 项` + (targets.length < ids.length ? `，跳过 ${ids.length - targets.length} 项无录屏作品` : ""));
     } catch (err) {
@@ -207,6 +233,9 @@
       return toast(err.message, true);
     }
     state.editing = app;
+    const preview = app.icon || state.apps.find(a => a.id === id)?.icon;
+    byId("iconPreview").hidden = !preview;
+    if (preview) byId("iconPreview").src = imagePath(preview);
     state.shots = app.shots.slice();
     const f = el.form.elements;
     for (const k of ["name", "folder", "bundleId", "tech", "group", "repoUrl", "localPath"]) f[k].value = app[k] || "";
@@ -227,17 +256,41 @@
     byId("editorMark").innerHTML = icon("apps");
     el.del.hidden = !id;
     el.formErr.textContent = "";
-    el.shotAdd.value = "";
     f.storeListShots.closest("details").open = false;
     el.uploadStatus.hidden = true;
     el.uploadStatus.textContent = "";
     renderShots();
     const initialTab = byId(id ? "tab-media" : "tab-basic");
     selectTab(initialTab);
+    original = snapshot();
     if (!el.drawer.open) el.drawer.showModal();
     (id ? initialTab : f.name).focus({ preventScroll: true });
   }
 
+  let original;
+  function snapshot() {
+    const fields = Array.from(el.form.querySelectorAll("input:not([type=file]), textarea, select"),
+      field => field.type === "checkbox" ? field.checked : field.value);
+    return JSON.stringify([fields, state.shots, state.editing?.icon]);
+  }
+  const dirty = () => el.drawer.open && (state.uploading || snapshot() !== original);
+  function dismiss() {
+    if (state.uploading) {
+      el.formErr.textContent = "素材正在上传，请稍候";
+      return;
+    }
+    if (!dirty() || confirm("有未保存的修改，确定放弃？")) closeDrawer();
+  }
+  el.drawer.oncancel = (event) => { event.preventDefault(); dismiss(); };
+  window.addEventListener("beforeunload", (event) => {
+    if (dirty()) { event.preventDefault(); event.returnValue = ""; }
+  });
+  el.form.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter") {
+      event.preventDefault();
+      el.form.querySelector("[type=submit]").click();
+    }
+  });
   function closeDrawer() {
     el.drawer.close();
     state.editing = null;
@@ -357,59 +410,33 @@
     }
   }
 
-  /* ---------- OSS 直传 ---------- */
-
-  function ossError(xhr) {
-    const pick = (tag) => (new RegExp(`<${tag}>([^<]*)</${tag}>`).exec(xhr.responseText || "") || [])[1] || "";
-    const code = pick("Code");
-    if (!xhr.status) return "无法连接 OSS：请检查 Bucket 名称、地域，以及跨域（CORS）规则是否允许当前后台地址 POST";
-    return `OSS 拒绝上传（${xhr.status}${code ? ` ${code}` : ""}）${pick("Message")}`;
-  }
-
-  function postToOss(sig, file, onProgress) {
-    return new Promise((resolve, reject) => {
-      const form = new FormData();
-      for (const [k, v] of Object.entries(sig.fields)) form.append(k, v);
-      form.append("file", file);
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", sig.host);
-      xhr.upload.onprogress = (e) => e.lengthComputable && onProgress(Math.round((e.loaded / e.total) * 100));
-      xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? resolve() : reject(new Error(ossError(xhr))));
-      xhr.onerror = () => reject(new Error(ossError(xhr)));
-      xhr.send(form);
-    });
-  }
-
   async function upload(files, type) {
     if (!files.length || state.uploading) return;
     const target = state.editing;
     const submit = $('[type="submit"]', el.form);
-    state.uploading = true;
-    submit.disabled = true;
+    state.uploading = submit.disabled = true;
     el.formErr.textContent = "";
     el.uploadStatus.hidden = false;
-    let done = 0;
+    const show = text => { if (target === state.editing) el.uploadStatus.textContent = text; };
     try {
-      for (const file of files) {
-        const sig = await api("POST", "/admin/uploads", { type, folder: el.form.elements.folder.value, filename: file.name });
-        if (file.size > sig.maxSize) throw new Error(`${file.name} 超过 ${Math.round(sig.maxSize / 1048576)}MB 上限`);
-        await postToOss(sig, file, (p) => (el.uploadStatus.textContent = `正在上传 ${file.name}（${done + 1}/${files.length}）${p}%`));
+      await Transfer.single(files, type, state.shots.length + 1, show, url => {
         if (state.editing !== target) return;
-        if (type === "shot") state.shots.push(sig.url);
-        else {
-          el.form.elements.video.value = sig.url;
+        if (type === "shot") state.shots.push(url);
+        else if (type === "icon") {
+          target.icon = url;
+          byId("iconPreview").hidden = false;
+          byId("iconPreview").src = url;
+        } else {
+          el.form.elements.video.value = url;
           syncCinema();
         }
-        done++;
         renderShots();
-      }
-      el.uploadStatus.textContent = `已上传 ${done} 个文件，点击保存后生效`;
+      });
+      show("已完成无损校验与上传，保存作品后生效");
     } catch (err) {
-      el.uploadStatus.textContent = done ? `已上传 ${done} 个文件，其余失败` : "";
-      el.formErr.textContent = err.message;
+      show(err.message);
     } finally {
-      state.uploading = false;
-      submit.disabled = false;
+      state.uploading = submit.disabled = false;
     }
   }
 
@@ -468,15 +495,21 @@
 
   el.checkAll.addEventListener("change", () => {
     pageRows().forEach((a) => (el.checkAll.checked ? state.selected.add(a.id) : state.selected.delete(a.id)));
-    render();
+    updateSelection();
   });
   el.clearSel.addEventListener("click", () => {
     state.selected.clear();
-    render();
+    updateSelection();
   });
+  byId("selectFiltered").onclick = () => {
+    for (const a of state.list) state.selected.add(a.id);
+    updateSelection();
+  };
   el.batch.addEventListener("click", (e) => {
     const b = e.target.closest("[data-batch]");
-    if (b) setFlags([...state.selected], { [b.dataset.batch]: b.dataset.value === "1" });
+    if (!b || !state.selected.size) return;
+    if (state.selected.size > 1 && !confirm(`确认对已选的 ${state.selected.size} 款作品执行「${b.textContent}」？`)) return;
+    setFlags([...state.selected], { [b.dataset.batch]: b.dataset.value === "1" }, true);
   });
 
   el.rows.addEventListener("click", (e) => {
@@ -497,7 +530,7 @@
     const id = Number(tr.dataset.id);
     if (e.target.matches("[data-check]")) {
       e.target.checked ? state.selected.add(id) : state.selected.delete(id);
-      render();
+      updateSelection();
     } else if (e.target.matches('[data-flag="visible"]')) {
       setFlags([id], { visible: e.target.checked });
     }
@@ -506,7 +539,7 @@
   el.form.addEventListener("submit", save);
   el.del.addEventListener("click", remove);
   el.drawer.addEventListener("click", (e) => {
-    if (e.target === el.drawer || e.target.closest("[data-close]")) closeDrawer();
+    if (e.target === el.drawer || e.target.closest("[data-close]")) dismiss();
   });
   el.drawer.addEventListener("close", () => { state.editing = null; });
 
@@ -523,15 +556,9 @@
     state.shots.splice(Number(b.dataset.i), 1);
     renderShots();
   });
-  const addShot = () => {
-    const p = el.shotAdd.value.trim();
-    if (!p) return;
-    state.shots.push(p);
-    el.shotAdd.value = "";
-    renderShots();
-  };
-  el.shotAddBtn.addEventListener("click", addShot);
+  byId("clearVideo").onclick = () => { el.form.elements.video.value=""; syncCinema(); };
   [
+    [byId("iconFile"), "icon"],
     [el.shotFile, "shot"],
     [el.videoFile, "video"],
   ].forEach(([input, type]) =>
@@ -540,18 +567,15 @@
       input.value = "";
     })
   );
-  el.shotAdd.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      e.preventDefault();
-      addShot();
-    }
-  });
 
   /* ---------- 启动 ---------- */
 
   const params = new URLSearchParams(location.search);
   el.q.value = params.get("q") || "";
   el.fMedia.value = params.get("media") || "";
+  el.fTech.value = params.get("tech") || "";
+  el.fStatus.value = params.get("status") || "";
+  state.page = Math.max(0, (parseInt(params.get("page"), 10) || 1) - 1);
   window.Admin.start(async (me) => {
     state.upload = !!me.upload;
     document.querySelectorAll("[data-upload]").forEach((n) => (n.hidden = !state.upload));

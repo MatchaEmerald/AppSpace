@@ -1,15 +1,16 @@
 /**
- * 阿里云 OSS 浏览器直传：后端只签发 PostObject V4 表单，文件由浏览器直接上传到 OSS，不经过本服务。
+ * 后端使用 PostObject V4 将已通过无损校验的产物写入 OSS，不向浏览器暴露签名。
  * 桶固定为 appspace-assets（华北2 北京）。密钥从环境变量读取：OSS_ACCESS_KEY_ID、OSS_ACCESS_KEY_SECRET
  * （建议 RAM 子账号，权限只需该 Bucket 的 oss:PutObject）。
- * Bucket 需配置跨域规则：来源填后台地址，允许 POST。
  */
 const crypto = require("crypto");
+const fs = require("node:fs");
 const path = require("path");
 const { InputError } = require("./db");
 
 const MB = 1024 * 1024;
 const KINDS = {
+  icon: { max: 20 * MB, ext: /\.(png|webp)$/i, label: "图标格式不支持" },
   shot: { max: 20 * MB, ext: /\.(png|jpe?g|webp|avif)$/i, label: "截图支持 png / jpg / webp / avif" },
   video: { max: 500 * MB, ext: /\.(mp4|mov|webm)$/i, label: "录屏支持 mp4 / mov / webm" },
 };
@@ -25,17 +26,16 @@ const publicBase = host;
 
 const hmac = (key, data) => crypto.createHmac("sha256", key).update(data).digest();
 
-// 返回 { host, fields, url }：浏览器把 fields 和文件（file 字段放最后）以 multipart 表单 POST 到 host
 function signUpload(input) {
   if (!enabled) throw new InputError("服务端未配置 OSS，无法上传", 503);
   const kind = KINDS[input && input.type];
-  if (!kind) throw new InputError("type 只能是 shot 或 video");
+  if (!kind) throw new InputError("请选择图标、截图或录屏");
   const folder = String(input.folder || "").trim();
-  if (!/^[\w.\-]+$/.test(folder)) throw new InputError("请先填写合法的 folder 再上传");
+  if (!/^[\w.\-]+$/.test(folder)) throw new InputError("素材目录错误");
   const name = path.basename(String(input.filename || "")).replace(/[^\w.\-]+/g, "_");
   if (!kind.ext.test(name)) throw new InputError(kind.label);
 
-  const key = `${prefix}/${folder}/${Date.now().toString(36)}/${name}`;
+  const key = `${prefix}/${folder}/${input.id}/${name}`;
   const now = new Date();
   const iso = now.toISOString();
   const date = iso.slice(0, 10).replace(/-/g, "");
@@ -77,4 +77,21 @@ function signUpload(input) {
   };
 }
 
-module.exports = { enabled, signUpload };
+async function upload(file, media, filename) {
+  if (!media.verified || !(media.bytes > 0 && media.bytes < media.size) ||
+      fs.statSync(file).size !== media.bytes) throw Error("文件未通过无损校验");
+  const sig = signUpload({type:media.kind,folder:"verified",id:media.id,filename});
+  if (media.bytes > sig.maxSize) throw Error("压缩后文件仍超过 OSS 上传限制");
+  const form = new FormData();
+  for (const [k,v] of Object.entries(sig.fields)) form.append(k,v);
+  const type = (media.kind==="video"?"video/":"image/") + media.ext;
+  form.append("file",await fs.openAsBlob(file,{type}),filename);
+  const response = await fetch(sig.host,{method:"POST",body:form,redirect:"error",signal:AbortSignal.timeout(900000)});
+  await response.body?.cancel();
+  if (!response.ok) throw Error("OSS 上传失败 HTTP " + response.status);
+  const verify = await fetch(sig.url,{method:"HEAD",signal:AbortSignal.timeout(20000),redirect:"error"});
+  if (!verify.ok || Number(verify.headers.get("content-length"))!==media.bytes)
+    throw Error("OSS 文件不可读取或大小不一致，请重试");
+  return sig.url;
+}
+module.exports = { enabled, upload };

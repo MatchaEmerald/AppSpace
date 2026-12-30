@@ -5,6 +5,15 @@
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) =>
     ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
   const paths = {
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    folder: '<path d="M3 18V6a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Zm0-8h18"/>',
+    doc: '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8l-5-5Zm0 0v6h5M9 13h6m-6 4h4"/>',
+    search: '<circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/>',
+    check: '<path d="m4 12 5 5L20 6"/>',
+    external: '<path d="M10 5H4v15h15v-6M13 4h7v7m0-7L9 15"/>',
+    download: '<path d="M12 3v12m-5-5 5 5 5-5M4 17v3h16v-3"/>',
+    refresh: '<path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/>',
+    upload: '<path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/>',
     dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
     apps: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M8 9v11"/>',
     reel: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>',
@@ -29,13 +38,31 @@
     </form></section>
     <aside class="sidebar" id="sidebar" hidden>
       <a class="brand" href="./"><img src="logo.svg" width="36" height="36" alt=""><span>Appspace<small>作品馆管理后台</small></span></a>
-      <nav aria-label="后台导航">${nav(page === "dashboard", "./", "首页看板", "dashboard")}${nav(page === "spotlight", "spotlight.html", "今日精选", "star")}${nav(page === "apps", "apps.html", "作品管理", "apps")}</nav>
+      <nav aria-label="后台导航">${nav(page === "dashboard", "./", "首页看板", "dashboard")}${nav(page === "batches", "batches.html", "批量上架", "upload")}${nav(page === "apps", "apps.html", "作品管理", "apps")}${nav(page === "spotlight", "spotlight.html", "今日精选", "star")}</nav>
+      <a class="visit" href="/" target="_blank" rel="noopener">查看作品馆 ${icon("external")}</a>
       <div class="preferences"><label for="fontSize">界面字号</label>
         <select id="fontSize"><option value="14">紧凑</option><option value="16">标准</option><option value="18">大号</option><option value="20">特大</option></select>
         <button class="signout" id="logout" type="button">${icon("logout")}退出登录</button>
       </div>
     </aside>
     <div class="app" id="loadError" role="alert" hidden><p></p><button type="button" class="btn">重新加载</button></div>`);
+  for (const el of document.querySelectorAll("[data-icon]")) el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon));
+  const search = byId("q") || byId("search");
+  if (search) {
+    const box = document.createElement("div");
+    box.className = "search-box";
+    box.innerHTML = icon("search") + "<kbd>/</kbd>";
+    search.before(box);
+    box.append(search);
+    search.setAttribute("aria-keyshortcuts", "/");
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey || !search.offsetWidth ||
+          document.querySelector("dialog[open]") || e.target.matches("input,select,textarea,[contenteditable]")) return;
+      e.preventDefault();
+      search.focus();
+      search.select();
+    });
+  }
   function setSize(value) {
     const size = ["14", "16", "18", "20"].includes(value) ? value : "16";
     document.documentElement.style.fontSize = size + "px";

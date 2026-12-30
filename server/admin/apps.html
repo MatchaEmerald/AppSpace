@@ -8,10 +8,11 @@
   <link rel="icon" href="logo.svg">
   <link rel="stylesheet" href="admin.css">
   <link rel="stylesheet" href="gallery.css">
+  <link rel="stylesheet" href="apps.css">
 </head>
 <body data-page="apps">
   <main class="app" id="app" hidden>
-    <header class="page-head"><div><h1>作品管理</h1><p><span id="stats"></span></p></div><div class="actions"><a class="btn" href="/api/admin/export" download>导出数据</a><button class="btn btn--primary" type="button" id="create">＋ 新建作品</button></div></header>
+    <header class="page-head"><div><h1>作品管理</h1><p><span id="stats"></span></p></div><div class="actions"><a class="btn" data-icon="download" href="/api/admin/export" download>导出数据</a><button class="btn" type="button" id="create" data-icon="plus">新建作品</button><a href="batches.html" data-icon="upload" class="btn btn--primary">批量上架</a></div></header>
     <div class="toolbar">
       <input id="q" aria-label="搜索作品" type="search" placeholder="名称、项目 ID、目录或简介" autocomplete="off" />
       <select id="fTech" aria-label="技术栈">
@@ -26,6 +27,7 @@
         <option value="">全部素材</option>
         <option value="video">有视频</option>
         <option value="shots">有截图</option>
+        <option value="noVideo">无视频</option>
         <option value="none">无截图</option>
       </select>
       <select id="fStatus" aria-label="展示状态">
@@ -34,12 +36,13 @@
         <option value="off">已下架</option>
         <option value="inReel">已选入影院</option>
       </select>
-      <span class="grow"></span>
+      <span id="resultCount" role="status" class="muted"></span>
       <button id="clearFilters" type="button" class="btn btn--ghost" hidden>清除筛选</button>
     </div>
 
     <div class="batch" id="batch" hidden>
       <span id="batchCount"></span>
+      <button id="selectFiltered" class="btn btn--sm" type="button"></button>
       <button class="btn btn--sm" type="button" data-batch="visible" data-value="1">上架</button>
       <button class="btn btn--sm" type="button" data-batch="visible" data-value="0">下架</button>
       <button class="btn btn--sm" type="button" data-batch="inReel" data-value="1">加入影院</button>
@@ -51,7 +54,7 @@
       <table class="grid">
         <thead>
           <tr>
-            <th class="c-check"><input type="checkbox" id="checkAll" aria-label="全选本页" /></th>
+            <th class="c-check"><input type="checkbox" id="checkAll" aria-label="全选本页" /><label for="checkAll">全选本页</label></th>
             <th>作品</th>
             <th>技术栈</th>
             <th>素材</th>
@@ -81,28 +84,31 @@
         <button type="button" id="tab-product" role="tab" aria-controls="edit-product">产品资料</button>
       </div>
       <div class="drawer__body">
+        <p id="uploadStatus" role="status" hidden></p>
         <section id="edit-media" class="editor-page" role="tabpanel" aria-labelledby="tab-media">
+          <div class="editor-card">
+            <header class="editor-card__head"><h3>应用图标</h3>
+              <label class="btn upload-button" data-upload hidden>上传图标<input type="file" id="iconFile" accept=".png,.jpg,.jpeg,.webp,.avif"></label>
+            </header>
+            <img id="iconPreview" width="64" height="64" alt="应用图标" hidden>
+            <small class="muted">选择文件后先无损压缩与校验，再上传到 OSS。</small>
+          </div>
           <div class="editor-card">
             <header class="editor-card__head"><h3>商店截图 <small id="shotCount"></small></h3>
               <label class="btn upload-button" data-upload hidden>上传截图<input type="file" id="shotFile" accept=".png,.jpg,.jpeg,.webp,.avif" multiple></label>
             </header>
             <div class="shots" id="shots"></div>
-            <div class="addrow">
-              <input id="shotAdd" aria-label="截图地址" placeholder="粘贴截图网址或素材路径">
-              <button class="btn" type="button" id="shotAddBtn">添加截图</button>
-            </div>
             <details class="shot-settings"><summary>展示设置</summary><label>价目页截图序号
               <input name="storeListShots" placeholder="例如 3,6" aria-describedby="shotSettingsHelp">
             </label><small id="shotSettingsHelp">按文件名末尾的序号填写，用逗号分隔。前台会按文件名序号排列截图，推荐展示位会跳过标记的价目页。</small></details>
           </div>
           <div class="editor-card">
             <header class="editor-card__head"><h3>演示录屏</h3>
-              <label class="btn upload-button" data-upload hidden>上传录屏<input type="file" id="videoFile" accept=".mp4,.mov,.webm"></label>
+              <label class="btn upload-button" data-upload hidden>上传录屏<input type="file" id="videoFile" accept=".mp4,.mov,.webm,.qt,.m4v"></label>
             </header>
-            <label class="editor-field">录屏地址<input name="video" placeholder="粘贴视频网址或素材路径"></label>
-            <label class="cinema-check"><input type="checkbox" name="inReel">加入演示影院</label>
+            <label class="editor-field">录屏地址<input name="video" readonly placeholder="未上传录屏"></label>
+            <button type="button" id="clearVideo" class="btn btn--sm">移除录屏</button><label class="cinema-check"><input type="checkbox" name="inReel">加入演示影院</label>
           </div>
-          <p id="uploadStatus" role="status" hidden></p>
         </section>
         <section id="edit-basic" class="editor-page" role="tabpanel" aria-labelledby="tab-basic" hidden>
           <div class="editor-card"><header class="editor-card__head"><h3>项目与发布信息</h3></header>
@@ -164,6 +170,7 @@
 
   <script src="shell.js" defer></script>
   <script src="gallery.js" defer></script>
+  <script src="transfer.js" defer></script>
   <script src="admin.js" defer></script>
 </body>
 </html>

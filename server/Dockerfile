@@ -3,6 +3,9 @@ FROM ${NODE_BASE_IMAGE}
 
 ENV NODE_ENV=production
 WORKDIR /app
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
+COPY package*.json ./server/
+RUN npm ci --prefix server --omit=dev --no-audit --no-fund
 COPY *.js package.json ./server/
 COPY admin/ ./server/admin/
 

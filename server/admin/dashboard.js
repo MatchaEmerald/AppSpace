@@ -6,9 +6,9 @@
   function photo(path) {
     return path ? `<img src="${esc(imagePath(path))}" alt="" loading="lazy">` : "";
   }
-  function metric(label, value, glyph, theme) {
-    return `<article class="metric ${theme}"><span class="metric-icon">${icon(glyph)}</span>
-      <div><p>${label}</p><strong>${number(value)}</strong></div></article>`;
+  function metric(label, value, glyph, theme, filter = "") {
+    return `<a class="metric ${theme}" href="apps.html${filter}" title="查看作品列表"><span class="metric-icon">${icon(glyph)}</span>
+      <div><p>${label}</p><strong>${number(value)}</strong></div></a>`;
   }
   function section(title, info, href, action) {
     return `<header class="panel-head"><div><h2>${title}</h2><small>${info}</small></div>
@@ -55,11 +55,40 @@
     player.load();
   });
 
+  function navigation(strip) {
+    const controls = document.createElement("div");
+    controls.className = "strip-nav";
+    controls.innerHTML = `<button aria-label="向左翻页">${icon("left")}</button><button aria-label="向右翻页">${icon("right")}</button>`;
+    strip.closest(".panel").querySelector(".panel-head").append(controls);
+    const [prev, next] = controls.children;
+    function update() {
+      controls.hidden = strip.clientWidth >= strip.scrollWidth - 1;
+      prev.disabled = strip.scrollLeft <= 1;
+      next.disabled = strip.scrollLeft + strip.clientWidth >= strip.scrollWidth - 1;
+    }
+    prev.onclick = () => strip.scrollBy({ left: -strip.clientWidth * .85 });
+    next.onclick = () => strip.scrollBy({ left: strip.clientWidth * .85 });
+    strip.addEventListener("scroll", update, {passive:true});
+    const observer = new ResizeObserver(update);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }
+  let dispose = [];
+  async function resumeBatch() {
+    const resume = document.getElementById("resume");
+    const { batches } = await api("GET", "/admin/batches");
+    const latest = batches.find(b => !b.automated && b.published < b.total);
+    resume.hidden = !latest;
+    if (!latest) return;
+    resume.href = "batches.html?batch=" + encodeURIComponent(latest.id);
+    resume.innerHTML = `${icon("stack")}<strong>${esc(latest.title)}</strong>
+      <span>已完成 ${latest.published} / ${latest.total} 款</span><b>继续上架 ${icon("right")}</b>`;
+  }
   async function load() {
     const refresh = document.getElementById("refresh");
     refresh.disabled = true;
     try {
-      const d = await api("GET", "/admin/dashboard");
+      const [d] = await Promise.all([api("GET", "/admin/dashboard"), resumeBatch().catch(() => { document.getElementById("resume").hidden = true; })]);
       const stats = d.stats;
       document.getElementById("overviewNote").textContent = `全库 ${number(d.total)} 款作品，${number(d.total - stats.apps)} 款已下架。`;
       wallImages = d.wall.map((a) => ({ title: a.name, path: a.cover, href: library(a) }));
@@ -70,9 +99,9 @@
         <strong>${esc(a.name)}</strong><small>${String(i + 1).padStart(2, "0")} · ${esc(a.tech)}</small></button>`).join("");
       document.getElementById("dashboard").innerHTML = `
         <div class="metrics">
-          ${metric("上架作品", stats.apps, "apps", "indigo")}
-          ${metric("商店截图", stats.shots, "image", "rose")}
-          ${metric("演示录屏", stats.videos, "reel", "teal")}
+          ${metric("上架作品", stats.apps, "apps", "indigo", "?status=on")}
+          ${metric("商店截图", stats.shots, "image", "rose", "?media=shots&status=on")}
+          ${metric("演示录屏", stats.videos, "reel", "teal", "?media=video&status=on")}
           ${metric("技术栈", Object.keys(stats.techs).length, "stack", "amber")}
         </div>
         <section class="wall-panel panel">
@@ -88,6 +117,8 @@
           ${rows(d.spotlight, true)}</section>
           <section class="panel">${section("全部作品", "前台默认顺序 · 前五项", "apps.html", "管理顺序")}
           ${rows(d.collection, false)}</section></div>`;
+      dispose.forEach((disconnect) => disconnect());
+      dispose = Array.from(document.querySelectorAll(".wall-strip, .film-strip"), navigation);
     } finally {
       refresh.disabled = false;
     }

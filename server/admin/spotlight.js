@@ -37,6 +37,7 @@
       return `<div class="spot-row">${describe(a, a.tech + " · " + a.projectId)}
         ${action("add", a, fixed ? "已手选" : "加入", fixed || draft.length >= state.limit)}</div>`;
     }).join("") || '<p class="empty">没有符合条件的作品</p>';
+    byId("available").textContent = matches.length + " 款";
     byId("more").hidden = matches.length <= shown;
   }
   function render() {
@@ -52,6 +53,7 @@
         ${describe(app, (fixed ? "手选" : "自动补齐") + " · " + app.tech)}<span class="controls">${controls}</span></li>`;
     }).join("") || '<li class="empty">暂无符合展示条件的作品</li>';
     renderCandidates();
+    byId("app").classList.toggle("changed", !!dirty());
     byId("save").disabled = busy || conflict || !dirty();
     byId("revert").disabled = busy || conflict || !dirty();
     byId("reload").hidden = !conflict;
@@ -70,13 +72,23 @@
       draft.splice(from, 1);
       if (op !== "remove") draft.splice(from + (op === "up" ? -1 : 1), 0, id);
     }
-    message(dirty() ? "有未保存的修改" : "");
+    message(dirty() ? "已调整精选顺序，保存后生效" : "");
     render();
     const row = byId("lineup").querySelector(`[data-id="${id}"][data-op="${op}"]:enabled`) ||
       byId("lineup").querySelector(`[data-id="${id}"]:enabled`);
     (row || byId("search")).focus({ preventScroll: true });
   });
-  byId("search").oninput = () => { shown = 30; renderCandidates(); };
+  byId("search").oninput = () => {
+    shown = 30;
+    byId("results").scrollTop = 0;
+    renderCandidates();
+  };
+  document.addEventListener("keydown", (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key === "Enter" && !byId("save").disabled) {
+      event.preventDefault();
+      byId("save").click();
+    }
+  });
   byId("more").onclick = () => { shown += 30; renderCandidates(); };
   byId("revert").onclick = () => {
     draft = state.selected.slice();

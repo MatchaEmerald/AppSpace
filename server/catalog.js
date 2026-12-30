@@ -80,7 +80,7 @@ function catalog() {
 
 function ident(a) {
   const out = { projectId: a.raw.projectId, folder: a.id, name: a.name, tech: a.tech };
-  const icon = icons.get(a.id);
+  const icon = a.raw.icon || icons.get(a.id);
   if (icon) out.icon = icon;
   return out;
 }
@@ -154,7 +154,7 @@ function daily() {
   const wall = [3, 2, 1, 0].flatMap((r) => shuffle(firsts.filter((a) => rank(a) === r), wallRand)).slice(0, WALL_COUNT);
 
   const candidates = c.apps.filter((a) => picks.eligible(a.video, a.showcase));
-  const withIcon = candidates.filter((a) => icons.get(a.id));
+  const withIcon = candidates.filter((a) => a.raw.icon || icons.get(a.id));
   const automatic = shuffle(withIcon.length >= picks.LIMIT ? withIcon : candidates, rng(seed)).slice(0, picks.LIMIT);
   const selected = candidates.filter((a) => a.raw.spotlightPosition).sort((a, b) => a.raw.spotlightPosition - b.raw.spotlightPosition);
   const spotlight = [...new Set([...selected, ...automatic])].slice(0, picks.LIMIT);

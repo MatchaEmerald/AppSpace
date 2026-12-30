@@ -12,8 +12,21 @@
 .spot-feedback:has(#feedback:not(:empty)) { margin: -1rem 0 1rem; }
 #feedback.error { color: var(--danger); }
 #more { display: block; margin: .7rem auto 0; }
-@media (max-width: 1150px) { .spot-layout { grid-template-columns: 1fr; gap: 0; } }
+@media (max-width: 1050px) { .spot-layout { grid-template-columns: 1fr; gap: 0; } }
 @media (max-width: 540px) {
   .spot-row { flex-wrap: wrap; gap: .4rem; }
   .spot-list .controls { flex-basis: 100%; justify-content: flex-end; }
+}
+#available { font-size:.8rem; font-weight:400; margin-left:.4rem; }
+.spot-results { margin-top:.5rem; }
+.spot-row .pin:enabled { background:#f2f4ff; border-color:#d5d9ff; }
+.spot-row .pin:enabled:hover { background:#e5e9ff; }
+#app.changed .page-head { position:sticky; top:0; padding:.85rem 0; z-index:2; background:var(--bg); }
+.spot-feedback:has(#feedback:not(:empty)) { margin:0 0 1rem; }
+@media(max-width:700px) {
+  #app.changed .page-head p { display:none; }
+  #app.changed .page-head { gap:.5rem; }
+  #app.changed .page-head h1 { font-size:1.14rem; }
+  .spot-list .controls { flex-basis:auto; }
+  .spot-list .controls:has([data-op=remove]) { flex-basis:100%; }
 }

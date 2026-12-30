@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>批量上架 · Appspace</title>
+    <link rel="icon" href="logo.svg" />
+    <link rel="stylesheet" href="admin.css" />
+    <link rel="stylesheet" href="gallery.css" />
+    <link rel="stylesheet" href="batches.css" />
+  </head>
+  <body data-page="batches">
+    <main class="app" id="app" hidden>
+      <header class="page-head">
+        <div>
+          <h1>批量上架</h1>
+          <p>图标、至少一张截图和一句话简介齐全即可上架，录屏可选。</p>
+        </div>
+        <div class="actions">
+          <select id="history" aria-label="批次记录"></select
+          ><button class="btn" id="create" data-icon="plus">新建批次</button>
+        </div>
+      </header>
+      <div id="config" class="notice" hidden></div>
+      <section class="intake panel" id="drop">
+        <div class="intake-top">
+          <div>
+            <h2 id="intakeTitle">导入应用资料</h2>
+            <span id="activity" aria-live="polite"></span>
+          </div>
+          <div class="inline">
+            <button class="link" id="guide">命名示例</button>
+            <button class="btn btn--sm" id="manifest" data-icon="doc">导入清单</button>
+            <button class="btn btn--sm" id="add" data-icon="plus">手动添加</button>
+            <button class="btn btn--primary" id="toggleIntake" aria-controls="intakeBody" hidden></button>
+          </div>
+        </div>
+        <div id="intakeBody">
+          <div class="drop-main">
+            <svg class="folder-art" viewBox="0 0 112 92" aria-hidden="true">
+              <path d="M11 72V22a6 6 0 0 1 6-6h24l9 9h44q7 0 7 7v40Z" fill="#747bf0" />
+              <rect width="44" height="47" x="26" y="9" rx="5" fill="#c4d2ff" transform="rotate(-10 48 32)" />
+              <rect
+                width="39"
+                height="48"
+                x="48"
+                y="5"
+                rx="5"
+                fill="white"
+                stroke="#dcdefa"
+                transform="rotate(12 67 29)"
+              />
+              <path d="m60 15 19 4m-21 3 13 3" fill="none" stroke="#b5baff" stroke-width="3" stroke-linecap="round" />
+              <path d="M6 41q-1-8 7-8h86q8 0 7 8l-5 34q-1 7-8 7H19q-7 0-8-7Z" fill="#5159df" />
+              <path
+                d="M56 69V46l-9 9m9-9 9 9"
+                stroke="white"
+                stroke-width="4"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                fill="none"
+              />
+            </svg>
+            <div>
+              <h2>拖入整个资料夹</h2>
+              <p>按应用名自动归组，支持多款应用一起导入。无需提前准备清单。</p>
+            </div>
+            <button class="btn btn--primary" data-icon="folder" id="pickFolder">选择总目录</button>
+          </div>
+          <h3>也可以分开导入 <small>将文件或文件夹拖到对应区域</small></h3>
+          <div class="slots" id="slots"></div>
+          <p class="tips">每款应用一份文档，Kimi 自动整理简介。图片和录屏通过无损压缩校验后，才会上传到 OSS。</p>
+        </div>
+        <input type="file" id="files" multiple hidden /><input
+          type="file"
+          id="folder"
+          multiple
+          webkitdirectory
+          hidden
+        />
+        <div id="sending" hidden>
+          <div class="inline">
+            <span id="sendText" role="status"></span><button class="btn btn--sm" id="pause">暂停</button>
+          </div>
+          <progress id="progress" value="0" max="100"></progress>
+        </div>
+      </section>
+      <div class="notice" id="warn" role="alert" hidden></div>
+      <section class="panel preview" id="preview" hidden>
+        <div class="panel-head">
+          <h2>上架预检 <span class="muted" id="count"></span></h2>
+          <div class="inline">
+            <button class="link" id="aliases">合并资料</button><button class="link" id="defaults">批量填充</button>
+            <button class="link" id="retry" hidden>重试失败项</button
+            ><button class="link" id="export">导出待补清单</button>
+          </div>
+        </div>
+        <div class="filters">
+          <div class="inline tabs" id="tabs"></div>
+          <input type="search" id="q" placeholder="搜索应用名或目录" aria-label="搜索应用" />
+        </div>
+        <details id="unbound" hidden>
+          <summary id="unboundLabel"></summary>
+          <div id="unboundFiles"></div>
+        </details>
+        <div class="inline summary">
+          <label class="inline"><input id="visibleCheck" type="checkbox" />全选当前可上架项</label>
+          <div class="inline">
+            <button class="link" id="only" hidden>仅选筛选结果</button>
+            <button class="link" id="none" hidden>清空选择</button>
+            <button class="link" id="reset" hidden>全选所有可上架项</button>
+          </div>
+        </div>
+        <div id="rows"></div>
+        <div class="empty" id="empty">
+          <strong>还没有应用</strong>
+          <p>导入后，资料不完整的应用会优先显示在这里。</p>
+        </div>
+      </section>
+      <div class="footnote" id="footnote">
+        <small>批次资料保留 14 天。清理批次不会移除已发布作品。</small
+        ><button class="link danger" id="remove">清理本批次</button>
+      </div>
+      <footer class="publish panel" id="publishBar" hidden>
+        <button class="link" id="reviewNext" hidden></button>
+        <label class="inline"><input id="early" type="checkbox" checked />图文先上架，录屏就绪后自动补</label>
+        <div class="inline">
+          <span id="selection" class="muted"></span
+          ><button id="publish" class="btn btn--primary" disabled>上架 0 款</button>
+        </div>
+      </footer>
+    </main>
+    <dialog id="details" aria-labelledby="dialogTitle">
+      <header class="dialog-head">
+        <div>
+          <h2 id="dialogTitle"></h2>
+          <div id="dialogSub"></div>
+        </div>
+        <button class="btn btn--ghost" id="dismiss" data-icon="close" aria-label="关闭"></button>
+      </header>
+      <div id="sections" class="tabs" hidden></div>
+      <div id="inside"></div>
+      <div role="alert" class="err" id="dialogError"></div>
+      <div class="dialog-actions">
+        <button class="btn" id="cancel">取消</button><button class="btn" id="nextIssue" hidden>保存并继续</button
+        ><button id="confirm" class="btn btn--primary">保存</button>
+      </div>
+    </dialog>
+    <div class="toast" id="toast" role="status"></div>
+    <script src="shell.js" defer></script>
+    <script src="gallery.js" defer></script>
+    <script src="transfer.js" defer></script>
+    <script src="batches.js" defer></script>
+  </body>
+</html>

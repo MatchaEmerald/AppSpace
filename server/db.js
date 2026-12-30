@@ -113,6 +113,11 @@ function initializeReel() {
 tx(() => {
   products.createTables(db);
   const columns = db.prepare("PRAGMA table_info(apps)").all().map((c) => c.name);
+  if (!columns.includes("icon")) db.exec("ALTER TABLE apps ADD COLUMN icon TEXT NOT NULL DEFAULT ''");
+  db.exec(`CREATE TABLE IF NOT EXISTS batch_publications (
+    item TEXT PRIMARY KEY, app_id INTEGER NOT NULL REFERENCES apps(id) ON DELETE CASCADE,
+    revision TEXT NOT NULL
+  )`);
   if (!columns.includes("spotlight_position")) {
     db.exec(`ALTER TABLE apps ADD COLUMN spotlight_position INTEGER CHECK (spotlight_position BETWEEN 1 AND ${picks.LIMIT})`);
   }
@@ -164,6 +169,7 @@ function toItem(row, media, product, internal) {
   const { shots, video } = media || EMPTY_MEDIA;
   const item = {
     projectId: row.project_id,
+    ...(row.icon ? { icon: row.icon } : {}),
     name: row.name,
     folder: row.folder,
     bundleId: row.bundle_id,
@@ -209,7 +215,7 @@ function exportAll() {
 function listAdmin() {
   const rows = db
     .prepare(
-      `SELECT a.id, a.project_id, a.folder, a.name, a.bundle_id, a.tech, a.grp, a.visible, a.in_reel, a.sort_weight, a.updated_at,
+      `SELECT a.id, a.project_id, a.folder, a.name, a.icon, a.bundle_id, a.tech, a.grp, a.visible, a.in_reel, a.sort_weight, a.updated_at,
               p.tagline,
               (SELECT count(*) FROM media m WHERE m.app_id = a.id AND m.type = 'shot')  AS shots,
               (SELECT count(*) FROM media m WHERE m.app_id = a.id AND m.type = 'video') AS videos
@@ -219,6 +225,7 @@ function listAdmin() {
   return rows.map((r) => ({
     id: r.id,
     projectId: r.project_id,
+    icon: r.icon,
     folder: r.folder,
     name: r.name,
     bundleId: r.bundle_id,
@@ -241,6 +248,7 @@ function getApp(id) {
   return {
     id: row.id,
     projectId: row.project_id,
+    icon: row.icon,
     folder: row.folder,
     name: row.name,
     bundleId: row.bundle_id,
@@ -304,6 +312,7 @@ function clean(input) {
   return {
     folder,
     name,
+    icon: mediaPath(input.icon, "icon"),
     bundle_id: str(input.bundleId, "bundleId", 200),
     tech,
     grp: str(input.group, "group", 100),
@@ -320,7 +329,7 @@ function clean(input) {
   };
 }
 
-const DATA_COLS = ["folder", "name", "bundle_id", "tech", "grp", "repo_url", "csv_url", "local_path", "store_list_shots"];
+const DATA_COLS = ["folder", "name", "icon", "bundle_id", "tech", "grp", "repo_url", "csv_url", "local_path", "store_list_shots"];
 const FLAG_COLS = ["visible", "in_reel", "sort_weight"];
 const NOW = "strftime('%Y-%m-%dT%H:%M:%fZ', 'now')";
 
@@ -368,12 +377,62 @@ function createApp(input) {
 function updateApp(id, input) {
   const c = clean(input);
   return uniqueGuard(() => tx(() => {
-    const row = db.prepare("SELECT updated_at FROM apps WHERE id = ?").get(id);
+    const row = db.prepare("SELECT updated_at,icon FROM apps WHERE id = ?").get(id);
     if (!row) return false;
+    if (input.icon === undefined) c.icon = row.icon;
     if (input.updatedAt && input.updatedAt !== row.updated_at) throw new InputError("作品已更新，请重新打开编辑", 409);
     updateRow(id, c, [...DATA_COLS, ...FLAG_COLS]);
     return true;
   }));
+}
+
+// 发布回执与作品同一事务提交，进程在写完作品后异常退出也能安全重放。
+function publishItem(key, input, target) {
+  return uniqueGuard(() => tx(() => {
+    const old = db.prepare("SELECT * FROM batch_publications WHERE item=?").get(key);
+    if (old) return { id:old.app_id, updatedAt:old.revision };
+    let id;
+    if (target) {
+      const a = getApp(target.id);
+      if (!a || a.projectId !== target.projectId || a.updatedAt !== target.updatedAt)
+        throw new InputError("已有作品发生变更，请重新确认补充内容",409);
+      // 补缺模式只添加缺失内容，永不切换上下架或替换已有媒体。
+      id = a.id;
+      const c = clean(input);
+      const icon = a.icon || require("./icons").get(a.folder) ? a.icon : c.icon;
+      const list = a.shots.length ? undefined : c.store_list_shots;
+      const add = db.prepare("INSERT INTO media(app_id,type,path,position) VALUES (?,?,?,?)");
+      if (!a.shots.length) c.shots.forEach((url, pos) => add.run(id, "shot", url, pos));
+      if (!a.video && c.video) add.run(id, "video", c.video, 0);
+      if (!a.product) products.write(db, id, c.product);
+      else if (!a.product.tagline?.trim() && c.product?.tagline?.trim()) {
+        db.prepare("UPDATE products SET tagline=? WHERE app_id=?").run(c.product.tagline, id);
+      }
+      db.prepare(`UPDATE apps SET icon=?,store_list_shots=CASE WHEN ? THEN store_list_shots ELSE ? END,
+                  updated_at=${NOW} WHERE id=?`).run(icon, a.shots.length, list ?? null, id);
+    } else {
+      const c = clean({...input, visible:true, inReel:false, sortWeight:0});
+      if (!c.shots.length || !c.icon || !c.product?.tagline?.trim()) throw new InputError("图文资料不完整");
+      if (db.prepare("SELECT 1 FROM apps WHERE lower(folder)=lower(?) OR lower(name)=lower(?) OR (?<>'' AND lower(bundle_id)=lower(?))")
+        .get(c.folder,c.name,c.bundle_id,c.bundle_id)) throw new InputError("已有同名、同目录或同 Bundle ID 的作品，已跳过",409);
+      id = insertRow(c,[...DATA_COLS,...FLAG_COLS]);
+    }
+    const updatedAt = getApp(id).updatedAt;
+    db.prepare("INSERT INTO batch_publications VALUES (?,?,?)").run(key,id,updatedAt);
+    return {id,updatedAt};
+  }));
+}
+
+function attachVideo(key, url) {
+  tx(()=>{
+    const receipt = db.prepare("SELECT * FROM batch_publications WHERE item=?").get(key);
+    const a = receipt && getApp(receipt.app_id);
+    if (a && a.video === url) return;
+    if (!a || !a.visible || a.video || a.updatedAt !== receipt.revision)
+      throw new InputError("作品已修改、删除或下架，已停止自动补录屏",409);
+    db.prepare("INSERT INTO media(app_id,type,path,position) VALUES (?,'video',?,0)").run(a.id,url);
+    db.prepare(`UPDATE apps SET updated_at=${NOW} WHERE id=?`).run(a.id);
+  });
 }
 
 function deleteApp(id) {
@@ -460,7 +519,7 @@ function mergeItems(items, overwrite) {
       insertRow(c, [...DATA_COLS, ...FLAG_COLS], raw.projectId);
       stats.inserted++;
     } else if (overwrite) {
-      updateRow(hit.id, c, DATA_COLS);
+      updateRow(hit.id, c, raw.icon === undefined ? DATA_COLS.filter(k=>k!=="icon") : DATA_COLS);
       if (!c.video) db.prepare("UPDATE apps SET in_reel = 0 WHERE id = ?").run(hit.id);
       stats.updated++;
     } else stats.skipped++;
@@ -528,6 +587,8 @@ module.exports = {
   exportAll: () => tx(exportAll, false),
   getApp: (id) => tx(() => getApp(id), false),
   createApp,
+  publishItem, attachVideo,
+  publication: key=>db.prepare("SELECT * FROM batch_publications WHERE item=?").get(key),
   updateApp,
   deleteApp,
   setFlags,

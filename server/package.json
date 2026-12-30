@@ -14,5 +14,10 @@
     "import:overwrite": "node import.js --overwrite",
     "upload:resources": "node upload-resources.js",
     "test": "node --test"
+  },
+  "dependencies": {
+    "mammoth": "^1.13.1",
+    "pdf-parse": "^2.4.5",
+    "sharp": "^0.34.5"
   }
 }

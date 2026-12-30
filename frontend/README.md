@@ -153,7 +153,7 @@ docker run -d --name appspace-frontend -p 3000:3000 `
 
 ## 与后端联动
 
-本地后端从项目根目录运行 `node server/index.js`，默认端口为 3001。前台根据浏览器地址选择公开 API，适用于首页、作品详情、列表和搜索。
+本地后端使用 Node 24。先在项目根目录运行 `npm ci --prefix server`，安装 FFmpeg（包含 ffprobe），再运行 `node server/index.js`，默认端口为 3001。前台根据浏览器地址选择公开 API，适用于首页、作品详情、列表和搜索。
 
 | 前台访问方式 | 浏览器实际请求 |
 |---|---|
@@ -191,7 +191,7 @@ docker run -d --name appspace-frontend -p 3000:3000 `
 | Docker 打包后 | `https://appspace-assets.oss-cn-beijing.aliyuncs.com/` | OSS，对象键与本地路径一致 |
 
 - 打包时由 Dockerfile 覆盖 `config.js`，地址在 `docker-compose.yml` 的 `build.args.ASSET_BASE` 中修改；构建参数 `OSS_RESIZE=true` 可按显示尺寸获取缩略图（需开通 OSS 图片处理）。
-- 本地的 `config.js` 保持为空，不要提交 OSS 地址。新增素材后用 `node server/upload-resources.js` 同步到 OSS。
+- 本地的 `config.js` 保持为空，不要提交 OSS 地址。新作品的后台上传会直接返回完整地址，不需要再运行素材同步脚本。
 - 打包后容器内可以不挂载 `resources/`；图标路径由后端随作品数据返回，后端读不到本地图标清单时会从 OSS 拉取。
 - 页面会读取图标像素来计算配色，从 OSS 读取需要在 Bucket 的跨域设置中允许前台域名的 GET 请求；未配置时页面照常显示，只是配色退回默认。
 
@@ -203,6 +203,43 @@ docker run -d --name appspace-frontend -p 3000:3000 `
 - **Windows 上挂载很慢或看不到文件**：在 Docker Desktop 的 Settings → Resources → File sharing 中允许访问项目所在磁盘。
 
 ## 管理后台
+
+### 用 AI 直接上架
+
+项目包含 [appspace-publish Skill](../skills/appspace-publish/SKILL.md) 和 [清单格式、HTTP 接口](../skills/appspace-publish/references/format.md)。复制整个 `skills/appspace-publish` 目录到调用端的 `~/.codex/skills/`。调用方 AI 读取本地文档，接口只接收整理后的字段与媒体，不调用 Kimi。原网页入口仍可独立使用。
+
+在后端的 `.env` 配置独立随机令牌 `APPSPACE_PUBLISH_TOKEN`（至少 32 个字符）并重启服务。调用端只需同一令牌、`APPSPACE_API_ORIGIN` 和可选的 `APPSPACE_PUBLIC_ORIGIN`。分站部署时分别指定 API 和前台的 HTTPS 根地址。不要把后端的管理员密码或 OSS 密钥分发给调用方。
+
+先让 AI 预检，再对明确要上架的目录执行发布。Skill 批次可以在网页后台查看，续传和重试使用原清单。对已有作品、下架作品和存在冲突的应用不会执行覆盖或自动补缺。
+
+### 批量上架
+
+在「作品管理 → 批量上架」进入 `/admin/batches.html`。可直接拖入一个总目录，或分次追加不同类型的文件。建议使用以下命名。
+
+```text
+本周新应用/
+├── 商店图/拾页/01.png
+├── 商店图/拾页/02.png
+├── 图标/拾页.png
+├── 产品文档/拾页.docx
+└── 录屏/拾页.mov
+```
+
+1. 每款一份文档，可用 DOCX、带文字层的 PDF、UTF-8 的 MD 或 TXT。系统把提取后的正文交给 Kimi，文档中请只放可提供给模型的内容。没有文档时，可在「核对」里手填一句话介绍。
+2. 点「待处理」集中处理缺失和冲突。补图可以再次拖入目录。命名不一致时用「合并匹配」预览后确认。重复命中旧作品默认跳过，勾选「仅补缺失项」也不会将已下架作品重新上架。
+3. 核对全批勾选数量后提交。素材传入临时区完成后可以关页，回到批次记录查看结果。传入中断时重新选择同一批原文件可从已收到的分片继续。上传失败可重试，成功的作品不会重复创建。
+4. 默认允许图文先上架。处理速度较慢的录屏会在就绪后自动补充，失败时进入详情更换录屏。若作品已被改动或下架，自动补录停止。
+
+**部署与检查**
+
+- 从根目录的 `.env.example` 补充部署机自己的 `.env`。需要 `ADMIN_PASSWORD`、`KIMI_API_KEY`、`OSS_ACCESS_KEY_ID` 和 `OSS_ACCESS_KEY_SECRET`。默认模型为 `kimi-k3.2-flash`，可用 `KIMI_MODEL` 调整。仅在服务器保管密钥。执行 `node --env-file=.env server/check-kimi.js` 可用虚构文档验证一次实际模型调用，会产生 API 用量。
+- 后端镜像已包含 FFmpeg、ffprobe、图片和文档依赖。本机运行时，若命令不在 PATH 中，可设置 `FFMPEG_PATH` 与 `FFPROBE_PATH`。先备份数据库，再分别重建后端和前端。数据库增加图标字段和批次发布回执。原有作品继续读取旧图标清单。
+- 批次放在 SQLite 所在目录下的 `batch-work/`，需持久化、可写且不可作为静态文件目录。一个数据目录使用一个后台进程。临时原件和产物需要磁盘空间，批次空闲 14 天后清理，单款临时上传 1 天。清理不会删除作品及已上传的 OSS 对象。
+- 分片为 768 KiB。反向代理应允许 PUT、POST、DELETE，JSON 请求上限为 2 MiB。图片、文档、录屏接收上限分别为 40、12、2048 MiB。压缩产物当前按图片 20 MiB、视频 500 MiB 限制。OSS 需允许后端写入，并能从公开素材地址读取和校验大小。
+- 图标和截图做无损 WebP、PNG 压缩并比对像素。视频优先做无损封装优化，校验音视频包、时间轴及音频采样。若体积未减小，对可处理的 YUV420P 视频尝试 VP9 无损编码并比对每帧。已高度压缩、编码不支持、无法减小或校验失败的文件不会上传。新媒体经服务端上传，不再需要浏览器向 OSS 直接 POST。
+- 运行 `npm test --prefix server` 做回归。测试用临时数据库、模拟 AI 和对象存储，未安装 FFmpeg 时会跳过录屏编码测试。历史素材同步脚本只用于旧资源迁移，不用于新作品上架。
+
+### 作品与精选管理
 
 `/admin/` 是首页看板，`/admin/apps.html` 管理全库。调位时填写全库名次，前台默认列表与影院使用同一顺序。下架会隐藏作品，重新上架可恢复已选影院位置。后台字号保存在当前浏览器。
 

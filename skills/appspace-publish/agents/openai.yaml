@@ -1,0 +1,4 @@
+interface:
+  display_name: "Appspace 批量上架"
+  short_description: "整理应用文档和素材，批量校验并上架到 Appspace 作品馆"
+  default_prompt: "用 $appspace-publish 整理这批应用，跳过已有作品，发布资料齐全的新品并汇总结果。"

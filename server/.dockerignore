@@ -1,5 +1,6 @@
 *
 !*.js
 !package.json
+!package-lock.json
 !admin/
 !admin/**

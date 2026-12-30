@@ -48,7 +48,7 @@
   function show(index) {
     current = (index + images.length) % images.length;
     const item = images[current];
-    const filename = item.path.split(/[?#]/)[0].split("/").pop();
+    const filename = item.filename || item.path.split(/[?#]/)[0].split("/").pop();
     find("#galleryTitle").textContent = item.title;
     find(".gallery__caption strong").textContent = (current + 1) + " / " + images.length;
     find(".gallery__caption span").textContent = filename;

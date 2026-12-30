@@ -11,7 +11,11 @@
 </head>
 <body data-page="dashboard">
   <main class="app" id="app" hidden>
-    <header class="page-head"><div><h1>首页看板</h1><p id="overviewNote"></p></div><button type="button" class="btn" id="refresh">刷新看板</button></header>
+    <header class="page-head"><div><h1>首页看板</h1><p id="overviewNote"></p></div><div class="actions">
+      <button type="button" class="btn" id="refresh" data-icon="refresh">刷新看板</button>
+      <a class="btn btn--primary" data-icon="upload" href="batches.html">批量上架</a>
+    </div></header>
+    <a id="resume" hidden></a>
     <div id="dashboard" aria-live="polite"></div>
   </main>
   <dialog id="screening" aria-labelledby="filmTitle">

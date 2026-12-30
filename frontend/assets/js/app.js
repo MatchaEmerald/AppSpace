@@ -240,8 +240,8 @@
      data
      ================================================================ */
 
-  const toWebShot = (p) => p.replace(/^resources\/store-screenshots\//, "resources/store-screenshots-web/").replace(/\.png$/i, ".webp");
-  const toWebVideo = (p) => `resources/demo-recordings-web/${p.split("/").pop().replace(/\.[^.]+$/, "")}.mp4`;
+  const toWebShot = (p) => /^resources\/store-screenshots/.test(p) ? p.replace(/^resources\/store-screenshots\//, "resources/store-screenshots-web/").replace(/\.png$/i, ".webp") : p;
+  const toWebVideo = (p) => /^resources\/demo-recordings/.test(p) ? `resources/demo-recordings-web/${p.split("/").pop().replace(/\.[^.]+$/, "")}.mp4` : p;
   const seqNo = (p, k) => {
     const m = /(\d+)\.[a-z0-9]+$/i.exec(p);
     return m ? parseInt(m[1], 10) : k + 1;

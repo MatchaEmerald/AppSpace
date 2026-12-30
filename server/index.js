@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Appspace 后端：/api（SQLite）+ 后台页面 /admin/。零依赖，需 Node 22.13+。
+ * Appspace 后端：/api（SQLite）+ 后台页面 /admin/。需 Node 24、FFmpeg。
  * 用法（在项目根目录）：node server/index.js [port]      默认 3001，也可用环境变量 PORT
  * 后台密码通过环境变量 ADMIN_PASSWORD 设置，或写在项目根目录的 .env 中。
  * 未设置 NODE_ENV=production 时同时提供前台页面（素材读本地 resources/），用于本地联调。
@@ -15,16 +15,19 @@ const ENV_FILE = path.join(ROOT, ".env");
 if (fs.existsSync(ENV_FILE)) process.loadEnvFile(ENV_FILE);
 
 const db = require("./db");
+const icons = require("./icons");
 const catalog = require("./catalog");
 const auth = require("./auth");
 const oss = require("./oss");
 const serveStatic = require("./static");
 
-const port = Number(process.argv[2] || process.env.PORT || 3001);
+const requestedPort = Number(process.argv[2] || process.env.PORT || 3001);
 const SEED_FILE = path.join(ROOT, "cloned-ios-apps.json");
 const BODY_LIMIT = 2 * 1024 * 1024;
 
 const initialized = db.initializeCatalog(SEED_FILE);
+const batches = require("./batch-routes")();
+const publishing = require("./publish-api")(batches.service);
 if (initialized) console.log(`已从 cloned-ios-apps.json 初始化 ${initialized.inserted} 条作品`);
 
 function send(res, status, data, headers = {}) {
@@ -82,6 +85,10 @@ const PUBLIC = {
 async function handleApi(req, res, pathname, params) {
   const m = req.method;
 
+  if (pathname.startsWith("/api/v1/publish/")) {
+    return publishing(req, res, pathname, params, readBody, send);
+  }
+
   // 允许独立部署的前台读取公开目录。登录与后台接口保持同源。
   const one = /^\/api\/apps\/([^/]+)$/.exec(pathname);
   if (m === "GET" && (PUBLIC[pathname] || one)) {
@@ -128,7 +135,7 @@ async function handleApi(req, res, pathname, params) {
     return send(res, 200, { ok: true });
   }
 
-  if (sub === "/uploads" && m === "POST") return send(res, 200, oss.signUpload(await readBody(req)));
+  if (sub === "/batches" || sub.startsWith("/batches/")) return batches.route(req,res,sub,params,readBody,send);
 
   if (sub === "/export" && m === "GET") {
     const name = `cloned-ios-apps-${new Date().toISOString().slice(0, 10)}.json`;
@@ -136,15 +143,26 @@ async function handleApi(req, res, pathname, params) {
   }
 
   if (sub === "/apps") {
-    if (m === "GET") return send(res, 200, { items: db.listAdmin() });
+    if (m === "GET") {
+      const items = db.listAdmin().map((app) => ({ ...app, icon: app.icon || icons.get(app.folder) }));
+      return send(res, 200, { items });
+    }
     if (m === "POST") {
-      const id = db.createApp(await readBody(req));
+      const body=await readBody(req);
+      batches.service.validateSingle(body);
+      const id = db.createApp(body);
       return send(res, 201, db.getApp(id));
     }
   }
 
   if (sub === "/apps/batch" && m === "POST") {
     const body = await readBody(req);
+    if (body.visible === true && Array.isArray(body.ids)) {
+      for (const id of body.ids) {
+        const a = Number.isInteger(id) && db.getApp(id);
+        if (a && !a.visible) batches.service.validateSingle({...a,visible:true},a);
+      }
+    }
     return send(res, 200, { changed: db.setFlags(body.ids, body) });
   }
 
@@ -156,7 +174,9 @@ async function handleApi(req, res, pathname, params) {
       return app ? send(res, 200, app) : send(res, 404, { error: "作品不存在" });
     }
     if (m === "PUT") {
-      const ok = db.updateApp(id, await readBody(req));
+      const body=await readBody(req);
+      batches.service.validateSingle(body,db.getApp(id));
+      const ok = db.updateApp(id, body);
       return ok ? send(res, 200, db.getApp(id)) : send(res, 404, { error: "作品不存在" });
     }
     if (m === "DELETE") {
@@ -167,7 +187,7 @@ async function handleApi(req, res, pathname, params) {
   return send(res, 404, { error: "接口不存在" });
 }
 
-http
+module.exports = http
   .createServer(async (req, res) => {
     let url;
     try {
@@ -199,15 +219,17 @@ http
   })
   .on("error", (err) => {
     if (err.code === "EADDRINUSE") {
-      console.error(`端口 ${port} 已被占用，请先关闭占用该端口的进程，或换个端口：node server/index.js ${port + 1}`);
+      console.error(`端口 ${requestedPort} 已被占用，请先关闭占用该端口的进程，或换个端口：node server/index.js ${requestedPort + 1}`);
       process.exit(1);
     }
     throw err;
   })
-  .listen(port, () => {
+  .on("close", () => batches.service.close())
+  .listen(requestedPort, process.env.APPSPACE_BIND, function () {
+    const port = this.address().port;
     console.log(`Appspace 后端已启动：http://localhost:${port}/api/stats`);
     if (serveStatic.SERVE_FRONTEND) console.log(`前台（本地调试，素材读本地 resources/）：http://localhost:${port}/`);
     console.log(`后台：http://localhost:${port}/admin/${auth.enabled ? "" : "（未设置 ADMIN_PASSWORD，暂不可登录）"}`);
     console.log(`数据库：${path.relative(ROOT, db.DB_FILE)}`);
-    console.log(`OSS 直传：${oss.enabled ? "已启用" : "未配置（后台只能手动填写素材路径）"}`);
+    console.log(`OSS 无损上传：${oss.enabled ? "已启用" : "未配置"}`);
   });
